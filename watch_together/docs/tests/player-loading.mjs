@@ -137,12 +137,32 @@ try {
   };
   await ytFullscreen.player.load({ kind: 'youtube', id: 'dQw4w9WgXcQ' }, { controls: false });
   assert.equal(ytConfig.playerVars.controls, 0, 'YouTube interface stays hidden in the room');
-  assert.equal(ytConfig.playerVars.fs, 1, 'fullscreen is permitted for the external room button');
+  assert.equal(ytConfig.playerVars.disablekb, 1, 'YouTube keyboard shortcuts stay disabled in the room');
+  assert.equal(ytConfig.playerVars.rel, 0, 'YouTube end recommendations are restricted and covered by the room UI');
+  assert.equal(ytConfig.playerVars.fs, 0, 'the room disables YouTube’s own fullscreen button');
   assert.equal(await ytFullscreen.player.enterNativeFullscreen(), true,
     'YouTube iframe receives a native fullscreen request');
   assert.equal(iframeFullscreenCalls, 1);
   assert.equal(ytIframe.getAttribute('allowfullscreen'), 'true');
   assert.match(ytIframe.getAttribute('allow'), /fullscreen/);
+  checks++;
+
+  const youtubeDefaults = make();
+  let defaultsConfig = null;
+  youtubeDefaults.sandbox.YT = {
+    Player: function (_holder, config) {
+      defaultsConfig = config;
+      this.getIframe = () => new youtubeDefaults.El('iframe');
+      this.mute = () => {};
+      this.unMute = () => {};
+      this.destroy = () => {};
+      setTimeout(() => config.events.onReady(), 0);
+      return this;
+    }
+  };
+  await youtubeDefaults.player.load({ kind: 'youtube', id: 'abcdefghijk' });
+  assert.equal(defaultsConfig.playerVars.controls, 1, 'the default player retains native controls outside the room');
+  assert.equal(defaultsConfig.playerVars.fs, 1, 'the default player retains its native fullscreen action outside the room');
   checks++;
 
   const hls = make();

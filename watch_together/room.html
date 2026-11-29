@@ -32,7 +32,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&family=Grand+Hotel&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=4.10.0">
+  <link rel="stylesheet" href="assets/css/app.css?v=4.11.0">
   <link rel="stylesheet" href="assets/css/media.css?v=3.2.0">
   <link rel="stylesheet" href="assets/css/suggest.css?v=1.1.0">
   <link rel="stylesheet" href="assets/css/site.css?v=1.0.0">
@@ -173,19 +173,29 @@
             <p class="player__placeholder-text">لا يوجد فيديو في هذه الغرفة بعد.<br>أضف فيديو إلى قائمة التشغيل المشتركة.</p>
           </div>
 
+          <!-- زر موقعنا في وسط الفيديو؛ يتبدّل بين التشغيل والإيقاف -->
+          <button class="vcenter" id="playPauseBtn" type="button" hidden aria-label="تشغيل الفيديو" title="تشغيل الفيديو" aria-pressed="false">
+            <span class="ic" data-icon="play" data-size="28"></span>
+          </button>
+
           <button class="video-fullscreen" id="videoFullscreenBtn" type="button" aria-label="ملء الشاشة" title="ملء الشاشة">
             <span class="ic" data-icon="expand" data-size="22"></span>
           </button>
 
-          <!-- النقر على سطح الفيديو يبدّل التشغيل/الإيقاف أيضاً، دون إظهار عناصر يوتيوب -->
+          <!-- طبقة الموقع تلتقط النقر فوق iframe يوتيوب كي لا تظهر أدواته الأصلية -->
           <div class="vclicklayer" id="clickLayer" aria-hidden="true"></div>
         </div>
 
-        <!-- تحكم واحد فقط بالتشغيل والإيقاف؛ لا شريط تقدم أو تقديم/ترجيع -->
-        <div class="ctrlbar vcontrols" id="ctrlbar" aria-label="التحكم بالتشغيل">
-          <button class="ctrl-btn vc__play" id="playPauseBtn" type="button" aria-label="تشغيل الفيديو" title="تشغيل الفيديو" aria-pressed="false">
-            <span class="ic" data-icon="play" data-size="21"></span>
-          </button>
+        <!-- شريط التقدّم تابع للموقع ويتيح التنقّل داخل الفيديو -->
+        <div class="ctrlbar vcontrols" id="ctrlbar" aria-label="شريط التقدّم">
+          <div class="vc__progress">
+            <div class="progress__bar" id="progressBar" role="slider" tabindex="0" aria-label="شريط التقدّم" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
+              <span class="progress__buffer" id="progressBuffer"></span>
+              <span class="progress__fill" id="progressFill"></span>
+              <span class="progress__knob" id="progressKnob"></span>
+              <span class="progress__tip" id="progressTip" hidden>00:00</span>
+            </div>
+          </div>
         </div>
 
       </section>
@@ -433,12 +443,12 @@
   <script src="assets/js/auth.js?v=3.2.0"></script>
   <script src="assets/js/favorites.js?v=1.0.0"></script>
   <script src="assets/js/transport.js?v=3.6.1"></script>
-  <script src="assets/js/player.js?v=3.1.4"></script>
+  <script src="assets/js/player.js?v=3.1.5"></script>
   <script src="assets/js/suggest.js?v=1.1.0"></script>
   <script src="assets/js/media-preview.js?v=1.0.0"></script>
   <script src="assets/js/upnext.js?v=1.3.0"></script>
   <script src="assets/js/media.js?v=3.1.5"></script>
-  <script src="assets/js/room.js?v=3.8.5"></script>
+  <script src="assets/js/room.js?v=3.8.6"></script>
   <script src="assets/js/site.js?v=1.0.2"></script>
 </body>
 </html>

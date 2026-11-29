@@ -1898,21 +1898,8 @@ body.drawer-open { overflow: hidden; }
 }
 .player__placeholder-icon { color: #8f9ab5; opacity: .8; }
 
-/* تحكم المشاهدة المختصر: زر تشغيل/إيقاف واحد فقط. */
+/* شريط التقدم التابع للموقع يبقى ظاهراً تحت الفيديو. */
 .room-body .ctrlbar.vcontrols[hidden] { display: none !important; }
-.vcontrols .vc__play {
-  display: grid; place-items: center; flex: none;
-  width: 48px; height: 48px; border-radius: 14px;
-  background: var(--grad); border-color: transparent; color: #141006;
-  box-shadow: 0 8px 22px rgba(197,165,114, .38);
-  transition: transform .18s, box-shadow .18s, opacity .18s;
-}
-.vcontrols .vc__play:hover:not(:disabled) {
-  background: var(--grad); box-shadow: 0 10px 26px rgba(197,165,114, .52); transform: translateY(-1px);
-}
-.vcontrols .vc__play:active:not(:disabled) { transform: scale(.95); }
-.vcontrols .vc__play:disabled { opacity: .42; cursor: not-allowed; }
-.vcontrols .vc__play:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
 /* ---------- شريط الغرفة تحت الفيديو ---------- */
 .room-bar {
@@ -1977,11 +1964,8 @@ body.drawer-open { overflow: hidden; }
 .player.is-embed .vclicklayer { display: none; }
 
 /* =========================================================
-   الإصدار 2.6 — مشغّل الغرفة وشريطه المختصر
-   ---------------------------------------------------------
-   • رأس الغرفة أعلى الصفحة، ثم الفيديو وزر تشغيل/إيقاف واحد أسفله.
-   • زر ملء الشاشة مستقل فوق الفيديو، بلا شريط تقديم أو خيارات إضافية.
-   • الرسائل تأتي **تحت المشغّل مباشرة** وظاهرة دائماً وتتمدد لتملأ المساحة المتبقية.
+   مشغّل الغرفة: زر تشغيل مركزي، زر ملء شاشة مستقل، وشريط تقدم أسفل الفيديو.
+   الرسائل تأتي **تحت المشغّل مباشرة** وظاهرة دائماً وتتمدد لتملأ المساحة المتبقية.
    ========================================================= */
 .room-main {
   max-width: 1060px;
@@ -2012,7 +1996,7 @@ body.drawer-open { overflow: hidden; }
 .player__placeholder { padding: 18px; }
 .player__placeholder-text { font-size: 13.5px; }
 
-/* ---------- زر التشغيل/الإيقاف أسفل الفيديو ---------- */
+/* ---------- شريط التقدم أسفل الفيديو ---------- */
 .room-body .ctrlbar.vcontrols {
   position: static; inset: auto; z-index: auto;
   display: flex; flex-direction: row; align-items: center; justify-content: center;
@@ -2025,9 +2009,9 @@ body.drawer-open { overflow: hidden; }
 }
 .room-body .ctrlbar.vcontrols[hidden] { display: none !important; }
 
-/* لا إخفاء تلقائياً للتحكم: الزر يبقى ظاهراً أسفل الفيديو */
+/* لا إخفاء تلقائياً لشريط التقدم؛ يبقى ظاهراً أسفل الفيديو. */
 
-/* طيّ الفيديو: الصورة فقط تُطوى ويبقى زر التشغيل/الإيقاف في مكانه */
+/* طيّ الفيديو يخفي مساحة الصورة فقط مع إبقاء أدوات الغرفة أسفلها. */
 .room.is-media-collapsed .stage .player { display: none; }
 .room.is-media-collapsed .stage { width: min(100%, 420px); }
 
@@ -2077,7 +2061,6 @@ body.drawer-open { overscroll-behavior: none; }
 
 /* أهداف اللمس */
 @media (pointer: coarse) {
-  .vcontrols .vc__play { width: 50px; height: 50px; border-radius: 15px; }
   .chat__send { width: 46px; height: 46px; border-radius: 14px; }
   .chat__input { min-height: 46px; font-size: 16px; }   /* 16px يمنع تكبير iOS عند الكتابة */
   .input, .field, textarea, select, input[type="text"], input[type="email"], input[type="password"] { font-size: 16px; }
@@ -2942,4 +2925,89 @@ body.app-fullscreen-active { overflow: hidden; }
   height: auto;
   flex: 1 1 0%;
   margin: 0 auto;
+}
+
+/* عناصر التحكم المخصصة في غرفة المشاهدة: زر مركزي وشريط تنقّل للموقع فقط. */
+.room-body .player .vcenter {
+  position: absolute;
+  left: 50%; top: 50%; z-index: 12;
+  display: grid; place-items: center;
+  width: 68px; height: 68px; padding: 0;
+  transform: translate(-50%, -50%);
+  border: 1px solid rgba(255, 255, 255, .76);
+  border-radius: 50%;
+  background: rgba(8, 12, 20, .72);
+  color: #fff;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, .46), inset 0 0 0 1px rgba(0, 0, 0, .2);
+  backdrop-filter: blur(7px);
+  cursor: pointer;
+  transition: background .18s, border-color .18s, opacity .18s, transform .18s;
+}
+.room-body .player .vcenter:hover:not(:disabled),
+.room-body .player .vcenter:focus-visible {
+  background: rgba(197, 165, 114, .9);
+  border-color: rgba(255, 255, 255, .94);
+  color: #141006;
+}
+.room-body .player .vcenter:active:not(:disabled) { transform: translate(-50%, -50%) scale(.94); }
+.room-body .player .vcenter:disabled { opacity: .5; cursor: not-allowed; }
+.room-body .player .vcenter[hidden] { display: none !important; }
+.room-body .player.is-playing .vcenter { opacity: .72; }
+.room-body .player.is-playing .vcenter:hover,
+.room-body .player.is-playing .vcenter:focus-visible { opacity: 1; }
+.room-body .player.is-youtube-ended::after {
+  content: "انتهى الفيديو";
+  position: absolute; inset: 0; z-index: 7;
+  display: grid; place-items: center;
+  background: #000; color: rgba(255, 255, 255, .68);
+  font: 700 14px/1.5 var(--font);
+  pointer-events: none;
+}
+
+.room-body .ctrlbar.vcontrols {
+  justify-content: flex-start;
+  min-height: 54px;
+  padding: 5px 16px;
+}
+.room-body .vc__progress { flex: 1 1 auto; min-width: 0; width: 100%; }
+.room-body .vc__progress .progress__bar {
+  direction: ltr;
+  min-width: 0; height: 34px; margin: 0;
+  overflow: visible;
+}
+.room-body .vc__progress .progress__bar::before { height: 5px; }
+.room-body .vc__progress .progress__bar:hover::before,
+.room-body .vc__progress .progress__bar.is-active::before { height: 8px; }
+.room-body .vc__progress .progress__buffer,
+.room-body .vc__progress .progress__fill { border-radius: 999px; }
+.room-body .vc__progress .progress__buffer { background: rgba(255, 255, 255, .24); }
+.room-body .vc__progress .progress__fill { background: var(--grad); }
+.room-body .vc__progress .progress__knob {
+  left: 0; inset-inline-start: auto;
+  transform: translate(-50%, -50%) scale(0);
+}
+.room-body .vc__progress .progress__bar:hover .progress__knob,
+.room-body .vc__progress .progress__bar.is-active .progress__knob {
+  transform: translate(-50%, -50%) scale(1);
+}
+.room-body .vc__progress .progress__tip {
+  position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 5;
+  transform: translateX(-50%);
+  padding: 4px 7px; border: 1px solid rgba(255, 255, 255, .12);
+  border-radius: 7px; background: rgba(8, 12, 20, .94);
+  color: #fff; font: 700 10px/1.2 var(--font); white-space: nowrap;
+  direction: ltr; unicode-bidi: isolate; font-variant-numeric: tabular-nums; pointer-events: none;
+}
+.room-body .vc__progress .progress__tip[hidden] { display: none !important; }
+.room-body .vc__progress .progress__bar.is-locked { cursor: not-allowed; opacity: .55; }
+.room-body .vc__progress .progress__bar:focus-visible {
+  outline: 2px solid var(--brand-2); outline-offset: 3px; border-radius: 99px;
+}
+
+@media (max-width: 640px) {
+  .room-body .ctrlbar.vcontrols { min-height: 52px; padding: 4px 11px; }
+  .room-body .player .vcenter { width: 64px; height: 64px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .room-body .player .vcenter { transition: none; }
 }

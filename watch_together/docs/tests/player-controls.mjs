@@ -1,4 +1,4 @@
-/* Current UI contract: one play/pause button, a separate fullscreen action, and fixed chat sizing. */
+/* Current room UI contract: site-owned center play/pause, seek bar, and separate fullscreen button. */
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 const read = file => readFile(new URL('../../' + file, import.meta.url), 'utf8');
@@ -21,44 +21,58 @@ function elementRange(source, id) {
 }
 const stage = elementRange(html, 'stage');
 const player = elementRange(html, 'player');
+const centerPlay = elementRange(html, 'playPauseBtn');
 const bar = elementRange(html, 'ctrlbar');
-assert.ok(stage && player && bar);
-assert.ok(stage.start < player.start && player.end <= stage.end, 'player inside stage');
-assert.ok(player.end <= bar.start && bar.end <= stage.end, 'one-button control bar below the video, inside stage');
+assert.ok(stage && player && centerPlay && bar);
+assert.ok(stage.start < player.start && player.end <= stage.end, 'player is inside the fullscreen stage');
+assert.ok(player.start < centerPlay.start && centerPlay.end < player.end, 'custom play/pause sits over the video');
+assert.ok(player.end <= bar.start && bar.end <= stage.end, 'the site-owned seek bar is below the video, inside the stage');
 const barHtml = html.slice(bar.start, bar.end);
-assert.equal((barHtml.match(/<button\b/g) || []).length, 1, 'the control bar contains exactly one button');
-assert.match(barHtml, /id="playPauseBtn"[^>]*aria-pressed="false"/);
-for (const id of ['playPauseBtn', 'videoFullscreenBtn', 'clickLayer']) {
+assert.match(barHtml, /id="progressBar"[^>]*role="slider"/);
+assert.match(barHtml, /id="progressFill"/);
+assert.match(barHtml, /id="progressBuffer"/);
+assert.match(barHtml, /id="progressKnob"/);
+assert.match(barHtml, /id="progressTip"/);
+assert.doesNotMatch(barHtml, /<button\b/, 'the seek strip is a slider, not an extra YouTube-style toolbar');
+assert.match(html.slice(centerPlay.start, centerPlay.end), /aria-pressed="false"/);
+for (const id of ['playPauseBtn', 'videoFullscreenBtn', 'clickLayer', 'progressBar', 'progressFill', 'progressBuffer', 'progressKnob', 'progressTip']) {
   assert.ok(html.includes(`id="${id}"`), `${id} exists`);
 }
-for (const id of ['centerPlayBtn', 'progressBar', 'progressFill', 'progressBuffer', 'progressKnob', 'progressTip',
-  'volRange', 'muteBtn', 'curTime', 'durTime', 'skipBackBtn', 'skipFwdBtn']) {
-  assert.ok(!html.includes(`id="${id}"`), `${id} is removed from the room UI`);
-  assert.ok(!js.includes(`'${id}'`), `${id} is not dereferenced by room.js`);
+for (const id of ['centerPlayBtn', 'volRange', 'muteBtn', 'curTime', 'durTime', 'skipBackBtn', 'skipFwdBtn']) {
+  assert.ok(!html.includes(`id="${id}"`), `${id} is not part of the room UI`);
 }
 assert.match(js, /if \(el\.playPause\) el\.playPause\.addEventListener\('click', togglePlay\)/);
+assert.match(js, /if \(el\.clickLayer\)\s*\{[\s\S]*?el\.clickLayer\.addEventListener\('click'/);
 assert.match(js, /el\.playPause\.setAttribute\('aria-pressed', playing \? 'true' : 'false'\)/);
+assert.match(js, /el\.progressBar\.addEventListener\('pointerdown', onProgressPointerDown\)/);
+assert.match(js, /el\.progressBar\.addEventListener\('pointerup'/);
+assert.match(js, /el\.progressBar\.addEventListener\('keydown', onProgressKeyDown\)/);
+assert.match(js, /function seekToPosition\(sec\)/);
+assert.match(js, /seekTo\(sec\) \{ return seekToPosition\(sec\); \}/);
 assert.match(js, /if \(el\.videoFullscreen\) el\.videoFullscreen\.addEventListener/);
 assert.match(js, /isIOSDevice\(\)[\s\S]*?enterNativeFullscreen/);
 assert.match(js, /document\.exitFullscreen/);
-assert.match(css, /#stage:fullscreen \.player\s*\{[^}]*max-height:\s*none/s,
-  'fullscreen player is not capped by the room layout height');
-assert.match(css, /#stage:fullscreen \.ctrlbar\s*\{[^}]*flex:\s*0 0 auto/s,
-  'fullscreen controls stay pinned to the bottom without leaving a gap');
-assert.match(js, /el\.player\.addEventListener\('click'/);
-assert.match(js, /player\.load\(parsed, \{ autoplay: !!opts\.autoplay, controls: false \}\)/);
 assert.match(js, /el\.ctrlbar\.hidden = parsed\.kind === 'embed'/);
+assert.match(js, /el\.playPause\.hidden = parsed\.kind === 'embed'/);
+assert.match(js, /player\.load\(parsed, \{ autoplay: !!opts\.autoplay, controls: false \}\)/);
 assert.match(js, /player\._video\.controls = false/);
-assert.doesNotMatch(js, /skip\(/, 'there are no keyboard or pointer seek controls in the room UI');
-assert.doesNotMatch(js, /progressBar|progressFill|progressBuffer|progressKnob|progressTip/);
+assert.match(js, /if \(d\.ended\) el\.player\.classList\.add\('is-youtube-ended'\)/);
+assert.match(js, /progressDragging[\s\S]*?progressPreview[\s\S]*?seekToPosition/);
+assert.doesNotMatch(js, /function skip\(/, 'seeking is handled by the custom accessible progress slider');
 assert.match(playerJs, /controls: opts\.controls === false \? 0 : 1/);
+assert.match(playerJs, /fs: opts\.controls === false \? 0 : 1/);
 assert.match(playerJs, /disablekb: 1/);
-assert.match(playerJs, /fs: 1/);
+assert.match(playerJs, /rel: 0/);
 assert.match(playerJs, /enterNativeFullscreen/);
-assert.match(css, /\.room-body \.ctrlbar\.vcontrols \{[^}]*justify-content:\s*center/s);
-assert.match(css, /\.vcontrols \.vc__play\s*\{[^}]*width:\s*48px[^}]*height:\s*48px/s);
-assert.match(css, /\.player\.is-embed \.vclicklayer \{ display: none; \}/, 'external embeds receive their own pointer input');
-assert.match(css, /\[hidden\] \{ display: none !important; \}/, 'hidden overlays/buttons do not intercept clicks');
+assert.match(css, /\.room-body \.player \.vcenter\s*\{[^}]*left:\s*50%[^}]*top:\s*50%/s,
+  'the site-owned play/pause button is centered on the video');
+assert.match(css, /\.room-body \.vc__progress \.progress__bar\s*\{[^}]*direction:\s*ltr/);
+assert.match(css, /\.progress__bar\s*\{[^}]*touch-action:\s*none/s, 'touch scrubbing does not scroll the page');
+assert.match(css, /\.player\.is-embed \.vclicklayer \{ display: none; \}/, 'external embeds still receive their own controls');
+assert.match(css, /\.room-body \.player\.is-youtube-ended::after[\s\S]*?background:\s*#000/,
+  'a local opaque end card covers YouTube end-screen recommendations');
+assert.match(css, /\.room-body \.player \.vcenter\[hidden\] \{ display: none !important; \}/);
+assert.match(css, /\[hidden\] \{ display: none !important; \}/, 'hidden controls do not intercept clicks');
 assert.match(css, /\.room-body \.stage \{[^}]*flex-direction: column/);
 assert.match(css, /width: min\(100%, max\(320px, 54vh\)\)/);
 assert.match(css, /\.room-main > #chat \.chat__body \{[^}]*height: 154px;[^}]*padding: 0;[^}]*overflow-y: auto/s,
@@ -67,4 +81,4 @@ assert.match(css, /\.room-main > #chat \.chat__body > \.msg \{[^}]*min-height: 3
 assert.match(css, /body\.chat-focus \.room-main > #chat \.chat__body \{[^}]*flex: 1 1 auto/,
   'chat focus can use the available screen height');
 assert.doesNotMatch(js, /sizeChatWindow|chatBody\.style\.height/, 'message content must not resize the chat box');
-console.log('Player control regression checks passed (single play/pause button and iPhone-native fullscreen request)');
+console.log('Player control regression checks passed (custom center control, seek bar, hidden YouTube UI, and fullscreen)');

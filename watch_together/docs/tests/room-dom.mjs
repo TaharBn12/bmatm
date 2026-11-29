@@ -33,7 +33,8 @@ const run = async () => {
     'authStatus', 'room', 'roomSub', 'roomCodeText', 'copyCodeBtn', 'statusBadge', 'statusText',
     'copyLinkBtn', 'shareBtn', 'qrBtn', 'diagBtn', 'leaveBtn', 'drawerOpenBtn', 'drawerCloseBtn',
     'drawerScrim', 'roomDrawer', 'organizerList', 'organizerCount', 'membersList', 'membersCount',
-    'sideMembersCount', 'stage', 'player', 'playerPlaceholder', 'ctrlbar', 'videoFullscreenBtn', 'playPauseBtn',
+    'sideMembersCount', 'stage', 'player', 'playerPlaceholder', 'ctrlbar', 'videoFullscreenBtn', 'playPauseBtn', 'clickLayer',
+    'progressBar', 'progressFill', 'progressBuffer', 'progressKnob', 'progressTip',
     'addVideoBtn', 'youtubeSearchBtn', 'youtubeSearchModal', 'youtubeSearchTitle', 'youtubeSearchClose',
     'youtubeSearchForm', 'youtubeSearchInput', 'youtubeSearchSubmit', 'youtubeSearchStatus', 'youtubeSearchResults',
     'messagesBtn', 'messagesCount', 'playlistBtn', 'playlistCount',
@@ -48,9 +49,9 @@ const run = async () => {
   ];
   const missing = needed.filter(id => !byId.has(id));
   t('كل عناصر الواجهة الجديدة موجودة', missing.length === 0, missing.join(','));
-  t('زر تشغيل/إيقاف واحد واضح ومتاح دائماً أسفل الفيديو',
+  t('زر التشغيل المركزي المخصص يبدأ بحالة «تشغيل» ويُخفى حتى يصبح الفيديو جاهزاً',
     byId.get('playPauseBtn').getAttribute('aria-label') === 'تشغيل الفيديو' &&
-    byId.get('playPauseBtn').getAttribute('aria-pressed') === 'false');
+    byId.get('playPauseBtn').getAttribute('aria-pressed') === 'false' && byId.get('playPauseBtn').hidden);
   t('أزرار التكبير البصري للفيديو أُزيلت وبقي زر ملء الشاشة',
     !/videoZoom|video-zoom|PLAYER_ZOOM|playerZoom/.test(html + fs.readFileSync(path.join(base, 'assets/js/room.js'), 'utf8')) &&
     byId.get('videoFullscreenBtn').getAttribute('aria-label') === 'ملء الشاشة');
@@ -87,7 +88,7 @@ const run = async () => {
   const between = mainSlice.slice(mainSlice.indexOf('id="mediaShell"'), widgetTag);
   /* كل ما داخل بطاقة المشغّل مسموح؛ فقاعة الدردشة تبدأ بعدها كعنصر عائم مستقل. */
   const allowedIds = new Set(['mediaShell', 'stage', 'player', 'playerPlaceholder', 'playPauseBtn', 'videoFullscreenBtn', 'clickLayer',
-    'ctrlbar']);
+    'ctrlbar', 'progressBar', 'progressFill', 'progressBuffer', 'progressKnob', 'progressTip']);
   const strayIds = [...between.matchAll(/id="([^"]+)"/g)].map(m => m[1]).filter(id => !allowedIds.has(id));
   const strayClasses = [...between.matchAll(/class="([^"]+)"/g)].map(m => m[1])
     .flatMap(c => c.split(/\s+/)).filter(c => ['room-bar', 'player-actions', 'change-bar', 'chat', 'player-action', 'rtopbar', 'drawer-open'].includes(c));
@@ -110,9 +111,10 @@ const run = async () => {
   t('المشاركون في القائمة الجانبية والرسائل خارجها',
     html.indexOf('id="membersPanel"') < html.indexOf('id="roomMain"') &&
     html.indexOf('id="membersPanel"') < html.indexOf('id="chat"'));
-  t('شريط المشغّل يحتوي زر تشغيل/إيقاف واحداً بلا مسار أو كتم أو تقديم/ترجيع',
-    html.includes('id="playPauseBtn"') &&
-    !/id="(progressBar|progressFill|progressBuffer|progressKnob|progressTip|volRange|muteBtn|curTime|durTime|skipBackBtn|skipFwdBtn)"/.test(html));
+  t('زر تشغيل مركزي وشريط تقدّم تابعان للموقع بلا أدوات يوتيوب أو صوت إضافية',
+    html.includes('id="playPauseBtn"') && html.includes('id="progressBar"') &&
+    /role="slider"/.test(html) &&
+    !/id="(volRange|muteBtn|curTime|durTime|skipBackBtn|skipFwdBtn)"/.test(html));
   t('أزرار الأدوات الثلاثة تحت المشغّل',
     html.indexOf('id="addVideoBtn"') < html.indexOf('id="messagesBtn"') && html.indexOf('id="messagesBtn"') < html.indexOf('id="playlistBtn"'));
   t('شبكة معلومات المشاركين القديمة محذوفة', !/id="info(Grid|Transport|Provider|Controller|Role|Sync|Code)"/.test(html));
