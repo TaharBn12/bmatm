@@ -189,12 +189,12 @@
       this.el.appendChild(holder);
       this._yt = new YT.Player(holder, {
         videoId: parsed.id,
-        /* لا واجهة يوتيوب إطلاقاً: التحكم كله عبر شريط الغرفة (controls/disablekb/fs) */
+        /* واجهة يوتيوب مخفية؛ نطلب ملء شاشة iframe من زر الغرفة عند الحاجة. */
         playerVars: {
           autoplay: opts.autoplay ? 1 : 0,
           controls: opts.controls === false ? 0 : 1,
           disablekb: 1,          /* لا اختصارات لوحة مفاتيح من يوتيوب */
-          fs: 0,                 /* لا زر تكبير من يوتيوب — لدينا زر الغرفة */
+          fs: 1,                 /* السماح بطلب ملء الشاشة من زر الغرفة */
           rel: 0,                /* لا فيديوهات مقترحة من يوتيوب عند النهاية */
           modestbranding: 1,     /* لا شعار يوتيوب بارز */
           playsinline: 1,
@@ -205,6 +205,15 @@
         events: {
           onReady: () => {
             if (!load.current()) return;
+            const iframe = this._yt && this._yt.getIframe && this._yt.getIframe();
+            if (iframe) {
+              this._iframe = iframe;
+              iframe.allowFullscreen = true;
+              if (iframe.setAttribute) {
+                iframe.setAttribute('allowfullscreen', 'true');
+                iframe.setAttribute('allow', 'autoplay; encrypted-media; picture-in-picture; fullscreen');
+              }
+            }
             this.setMuted(this._muted);
             load.ready();
           },
@@ -323,6 +332,32 @@
     wrap.appendChild(f);
     this.el.appendChild(wrap);
     this._iframe = f;
+  };
+
+  /*
+   * استخدم مشغّل النظام على iOS إن أمكن: HTMLVideoElement يوفّر
+   * webkitEnterFullscreen، بينما مشغّل YouTube يتيح Fullscreen على iframe.
+   * تعاد null عند غياب API كي تختار الغرفة ملء الشاشة المعتاد كحل بديل.
+   */
+  UnifiedPlayer.prototype.enterNativeFullscreen = function () {
+    let target = null;
+    let request = null;
+    if (this.kind === 'youtube') {
+      target = this._yt && this._yt.getIframe ? this._yt.getIframe() : this._iframe;
+      request = target && (target.requestFullscreen || target.webkitRequestFullscreen);
+    } else if (this._video) {
+      target = this._video;
+      request = target.webkitEnterFullscreen || target.requestFullscreen || target.webkitRequestFullscreen;
+    }
+    if (!target || typeof request !== 'function') return null;
+    try {
+      const result = request.call(target);
+      return result && typeof result.then === 'function'
+        ? result.then(() => true, () => false)
+        : Promise.resolve(true);
+    } catch (error) {
+      return Promise.resolve(false);
+    }
   };
 
   /* ---------- واجهة التحكم الموحّدة ---------- */

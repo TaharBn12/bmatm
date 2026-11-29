@@ -1898,59 +1898,21 @@ body.drawer-open { overflow: hidden; }
 }
 .player__placeholder-icon { color: #8f9ab5; opacity: .8; }
 
-/* ---------- (2.6) الشريط لم يعد فوق الفيديو — انتقل أسفل المشغّل، انظر كتلة 2.6 في آخر الملف ---------- */
+/* تحكم المشاهدة المختصر: زر تشغيل/إيقاف واحد فقط. */
 .room-body .ctrlbar.vcontrols[hidden] { display: none !important; }
-.player.is-embed .vcenter { display: none !important; }
-
-.vc__progress { padding: 0 2px; }
-.vc__progress .progress__bar { width: 100%; height: 24px; }
-.progress__tip {
-  position: absolute; bottom: 22px; inset-inline-start: 0%;
-  transform: translateX(50%);
-  padding: 3px 8px; border-radius: 8px;
-  background: rgba(12,15,20, .92); border: 1px solid rgba(255, 255, 255, .16);
-  color: #fff; font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums;
-  white-space: nowrap; pointer-events: none; z-index: 4;
-}
-.progress__tip[hidden] { display: none; }
-
-.vc__times { display: inline-flex; align-items: center; gap: 5px; margin-inline-start: 4px; }
-.vc__times .time { min-width: 0; color: rgba(255, 255, 255, .92); font-size: 12px; text-shadow: 0 1px 4px rgba(0, 0, 0, .6); }
-.vc__sep { color: rgba(255, 255, 255, .45); font-size: 11px; }
-
-.vcontrols .ctrl-btn {
-  width: 40px; height: 40px; border-radius: 12px; flex: none;
-  display: grid; place-items: center;
-  background: rgba(255, 255, 255, .09); border: 1px solid rgba(255, 255, 255, .13);
-  color: #fff; backdrop-filter: blur(8px); cursor: pointer; transition: background .18s, transform .18s, opacity .18s;
-}
-.vcontrols .ctrl-btn:hover:not(:disabled) { background: rgba(197,165,114, .38); transform: translateY(-1px); }
-.vcontrols .ctrl-btn:active:not(:disabled) { transform: scale(.94); }
-.vcontrols .ctrl-btn:disabled { opacity: .38; cursor: not-allowed; }
 .vcontrols .vc__play {
-  width: 46px; height: 46px; border-radius: 14px;
+  display: grid; place-items: center; flex: none;
+  width: 48px; height: 48px; border-radius: 14px;
   background: var(--grad); border-color: transparent; color: #141006;
-  box-shadow: 0 8px 22px rgba(197,165,114, .45);
+  box-shadow: 0 8px 22px rgba(197,165,114, .38);
+  transition: transform .18s, box-shadow .18s, opacity .18s;
 }
-.vcontrols .vc__play:hover:not(:disabled) { background: var(--grad); box-shadow: 0 10px 26px rgba(197,165,114, .6); }
-
-/* زر التشغيل الكبير في منتصف الفيديو */
-.vcenter {
-  position: absolute; top: 50%; inset-inline-start: 50%; z-index: 6;
-  transform: translate(50%, -50%);
-  width: 74px; height: 74px; border-radius: 50%;
-  display: grid; place-items: center;
-  background: var(--grad); border: 0; color: #141006; cursor: pointer;
-  box-shadow: 0 18px 44px rgba(197,165,114, .55), 0 0 0 10px rgba(197,165,114, .14);
-  transition: transform .2s cubic-bezier(.2, .8, .3, 1.2), box-shadow .2s, opacity .2s;
-  animation: vcenterIn .28s cubic-bezier(.2, .9, .3, 1.3) both;
+.vcontrols .vc__play:hover:not(:disabled) {
+  background: var(--grad); box-shadow: 0 10px 26px rgba(197,165,114, .52); transform: translateY(-1px);
 }
-@keyframes vcenterIn { from { opacity: 0; transform: translate(50%, -50%) scale(.75); } to { opacity: 1; transform: translate(50%, -50%) scale(1); } }
-.vcenter:hover:not(:disabled) { transform: translate(50%, -50%) scale(1.07); }
-.vcenter:active:not(:disabled) { transform: translate(50%, -50%) scale(.96); }
-.vcenter:disabled { opacity: .45; cursor: not-allowed; box-shadow: none; }
-.vcenter[hidden] { display: none !important; }
-.vcenter .ic svg { margin-inline-start: -3px; }
+.vcontrols .vc__play:active:not(:disabled) { transform: scale(.95); }
+.vcontrols .vc__play:disabled { opacity: .42; cursor: not-allowed; }
+.vcontrols .vc__play:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
 /* ---------- شريط الغرفة تحت الفيديو ---------- */
 .room-bar {
@@ -1998,15 +1960,9 @@ body.drawer-open { overflow: hidden; }
 @media (max-width: 640px) {
   .room-main { padding-top: 10px; gap: 10px; }
   .room-body .stage, .stage .player { border-radius: 14px; }
-  .vcenter { width: 62px; height: 62px; }
-  .vcontrols .ctrl-btn { width: 36px; height: 36px; border-radius: 11px; }
-  .vcontrols .vc__play { width: 42px; height: 42px; }
-  /* شريط الصوت حُذف في 2.6 */
-  .vc__times .time { font-size: 11px; }
   .room-members .drawer__people { grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .vcenter { animation: none; }
   .vcontrols, .room-members .member-card { transition: none; }
 }
 /* طبقات التحميل و«اضغط للتشغيل» تعلو طبقة التحكم داخل الفيديو */
@@ -2017,15 +1973,14 @@ body.drawer-open { overflow: hidden; }
   position: absolute; inset: 0; z-index: 4;
   background: transparent; cursor: pointer;
 }
-/* iframe الخارجي يملك أزراره؛ الطبقة الشفافة كانت تبتلع كل نقراته. */
+/* المشغّلات المضمّنة الخارجية تحتاج تمرير النقرات إلى واجهتها الأصلية. */
 .player.is-embed .vclicklayer { display: none; }
 
 /* =========================================================
-   الإصدار 2.6 — التحكم أسفل الفيديو + الرسائل تأخذ المساحة الكبيرة
+   الإصدار 2.6 — مشغّل الغرفة وشريطه المختصر
    ---------------------------------------------------------
-   • رأس الغرفة أعلى الصفحة، ثم المشغّل وشريط تحكّمه تحته مباشرة
-     (زر التشغيل + الوقت + شريط التقدم + كتم الصوت).
-   • حُذف نهائياً: شريط الصوت، زر ملء الشاشة، أزرار التقديم/الترجيع.
+   • رأس الغرفة أعلى الصفحة، ثم الفيديو وزر تشغيل/إيقاف واحد أسفله.
+   • زر ملء الشاشة مستقل فوق الفيديو، بلا شريط تقديم أو خيارات إضافية.
    • الرسائل تأتي **تحت المشغّل مباشرة** وظاهرة دائماً وتتمدد لتملأ المساحة المتبقية.
    ========================================================= */
 .room-main {
@@ -2057,30 +2012,22 @@ body.drawer-open { overflow: hidden; }
 .player__placeholder { padding: 18px; }
 .player__placeholder-text { font-size: 13.5px; }
 
-/* ---------- شريط التحكم أسفل الفيديو ---------- */
+/* ---------- زر التشغيل/الإيقاف أسفل الفيديو ---------- */
 .room-body .ctrlbar.vcontrols {
   position: static; inset: auto; z-index: auto;
-  display: flex; flex-direction: row; align-items: center;
-  gap: 10px; width: 100%; min-height: 0;
-  padding: 10px 12px;
+  display: flex; flex-direction: row; align-items: center; justify-content: center;
+  gap: 0; width: 100%; min-height: 68px;
+  padding: 9px 12px;
   border: 0; border-top: 1px solid rgba(255, 255, 255, .08);
   border-radius: 0; box-shadow: none;
   background: #0c1018;
   opacity: 1; transform: none; transition: none;
 }
 .room-body .ctrlbar.vcontrols[hidden] { display: none !important; }
-.vc__progress { flex: 1 1 auto; min-width: 80px; padding: 0; }
-.vc__progress .progress__bar { width: 100%; height: 26px; }
-.vcontrols .vc__times { margin-inline-start: 0; gap: 4px; }
-.vcontrols .vc__times .time { font-size: 11.6px; color: #d8d2c4; text-shadow: none; }
-.vcontrols .vc__sep { color: rgba(226,218,201, .45); }
-.vcontrols .vc__play { width: 44px; height: 44px; border-radius: 13px; }
-.vcontrols .ctrl-btn { width: 40px; height: 40px; }
-.progress__tip { bottom: 24px; }
 
-/* لا إخفاء تلقائياً للتحكم: الشريط خارج الصورة وظاهر دائماً */
+/* لا إخفاء تلقائياً للتحكم: الزر يبقى ظاهراً أسفل الفيديو */
 
-/* طيّ الفيديو: الصورة فقط تُطوى ويبقى شريط التحكم (إيقاف/تقدم) في مكانه */
+/* طيّ الفيديو: الصورة فقط تُطوى ويبقى زر التشغيل/الإيقاف في مكانه */
 .room.is-media-collapsed .stage .player { display: none; }
 .room.is-media-collapsed .stage { width: min(100%, 420px); }
 
@@ -2105,14 +2052,8 @@ body.chat-focus .room-main { gap: 10px; }
 .room-drawer .room-members .member-card__meta { font-size: 10px; }
 
 @media (max-width: 640px) {
-  .room-body .ctrlbar.vcontrols { padding: 8px 9px; gap: 8px; }
-  .vcontrols .vc__play { width: 42px; height: 42px; border-radius: 12px; }
-  .vcontrols .ctrl-btn { width: 38px; height: 38px; border-radius: 11px; }
-  .vcontrols .vc__times .time { font-size: 11px; }
+  .room-body .ctrlbar.vcontrols { padding: 8px 9px; }
   .room-main > #chat { min-height: 260px; }
-}
-@media (max-width: 400px) {
-  .vcontrols .vc__times { display: none; }      /* على الشاشات الضيقة جداً: الشريط أوسع */
 }
 
 /* =========================================================
@@ -2136,9 +2077,7 @@ body.drawer-open { overscroll-behavior: none; }
 
 /* أهداف اللمس */
 @media (pointer: coarse) {
-  .vcontrols .ctrl-btn { width: 44px; height: 44px; border-radius: 13px; }
   .vcontrols .vc__play { width: 50px; height: 50px; border-radius: 15px; }
-  .vcenter { width: 68px; height: 68px; }
   .chat__send { width: 46px; height: 46px; border-radius: 14px; }
   .chat__input { min-height: 46px; font-size: 16px; }   /* 16px يمنع تكبير iOS عند الكتابة */
   .input, .field, textarea, select, input[type="text"], input[type="email"], input[type="password"] { font-size: 16px; }

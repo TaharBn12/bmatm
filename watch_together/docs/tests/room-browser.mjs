@@ -297,7 +297,7 @@ try {
     const viewerAccess = await page.evaluate(() => {
       const previous = WTRoom.session.role;
       WTRoom.session.role = 'viewer';
-      const access = { allowed: WTRoom.canControl(), disabled: document.getElementById('centerPlayBtn').disabled };
+      const access = { allowed: WTRoom.canControl(), disabled: document.getElementById('playPauseBtn').disabled };
       WTRoom.session.role = previous;
       return access;
     });
@@ -305,7 +305,7 @@ try {
     await waitVideo(page);
     assert.equal(await page.evaluate(() => WTRoom.session.role), 'owner');
     assert.equal(await page.evaluate(() => WTRoom.player._video.crossOrigin), null);
-    assert.ok(await page.locator('#centerPlayBtn').isVisible());
+    assert.ok(await page.locator('#playPauseBtn').isVisible());
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'no horizontal overflow');
     assert.equal(await page.locator('#chat').isVisible(), false, 'Messenger panel starts collapsed');
     assert.ok(await page.locator('#chatFab').isVisible(), 'the compact circular bubble is visible on room entry');
@@ -425,7 +425,7 @@ try {
     await page.click('#chatCloseBtn');
     assert.equal(await page.locator('#chat').isVisible(), false);
 
-    /* Real decode, fullscreen, play/pause, pointer seeking and keyboard seeking. */
+    /* Real decode, fullscreen, and the single shared play/pause button. */
     await page.click('#videoFullscreenBtn');
     await waitFor(page, () => document.fullscreenElement?.id === 'stage');
     const fullscreenLayout = await page.evaluate(() => {
@@ -460,18 +460,15 @@ try {
     await page.click('#videoFullscreenBtn');
     await waitFor(page, () => !document.fullscreenElement);
     await waitFor(page, () => document.getElementById('chatWidget').parentElement?.id === 'roomMain');
-    await page.click('#centerPlayBtn');
+    await page.click('#playPauseBtn');
     await waitFor(page, () => WTRoom.player.isPlaying() && WTRoom.player.getCurrentTime() > 0.2);
-    await page.locator('#clickLayer').click({ position: { x: 20, y: 20 } });
+    assert.equal(await page.locator('#playPauseBtn').getAttribute('aria-pressed'), 'true');
+    await page.click('#playPauseBtn');
     await waitFor(page, () => !WTRoom.player.isPlaying());
     assert.equal(await page.evaluate(() => WTRoom.state.playing), false);
-    const progress = await page.locator('#progressBar').boundingBox();
-    await page.mouse.click(progress.x + progress.width * 0.25, progress.y + progress.height / 2);
-    await waitFor(page, () => Math.abs(WTRoom.player.getCurrentTime() - 9) < 0.6);
-    const beforeKey = await page.evaluate(() => WTRoom.player.getCurrentTime());
-    await page.focus('#progressBar');
-    await page.keyboard.press('ArrowRight');
-    await waitFor(page, before => Math.abs(WTRoom.player.getCurrentTime() - (before - 5)) < 0.1, beforeKey);
+    assert.equal(await page.locator('#playPauseBtn').getAttribute('aria-pressed'), 'false');
+    await page.click('#playPauseBtn');
+    await waitFor(page, () => WTRoom.player.isPlaying());
 
     /* Form buttons, shared queue play/remove, and cleanup of the previous frame. */
     await page.click('#addVideoBtn');
@@ -707,7 +704,7 @@ try {
     await waitFor(page, () => document.querySelectorAll('.room-tile').length === 0);
     assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('wt:local:rooms') || '[]').length), 0,
       'permanent delete removes the room rather than only hiding the card');
-    console.log(`Browser ${name}: create, playback, seek, fullscreen, room buttons, chat, queue, edit lock, delete, embed and leave passed`);
+    console.log(`Browser ${name}: create, playback, fullscreen, room buttons, chat, queue, edit lock, delete, embed and leave passed`);
     await page.context().browser().close();
   }
 
@@ -1005,7 +1002,7 @@ try {
   await retry.locator('.player__retry').click();
   await waitVideo(retry);
   assert.equal(await retry.locator('#player .player__frame').count(), 1);
-  await retry.click('#centerPlayBtn');
+  await retry.click('#playPauseBtn');
   await waitFor(retry, () => WTRoom.player.isPlaying());
   console.log('Browser media failure: actionable error, retry, real playback and frame cleanup passed');
 
