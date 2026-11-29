@@ -489,10 +489,12 @@ for (const v of VIEWPORTS) {
     /-webkit-text-size-adjust\s*:\s*100%/.test(css));
   t('لا وميض أزرق عند اللمس (-webkit-tap-highlight-color)',
     /-webkit-tap-highlight-color\s*:\s*transparent/.test(css));
-  t('شريط المشغّل يقتصر على زر تشغيل/إيقاف بلا شريط تقدم أو أدوات أخرى',
+  t('زر التشغيل المركزي وشريط التقدم القابل للسحب متاحان على الهاتف',
     !!findById(roomTree, 'playPauseBtn') &&
-    ['progressBar', 'progressFill', 'progressBuffer', 'progressKnob', 'progressTip', 'curTime', 'durTime', 'muteBtn']
-      .every(id => !findById(roomTree, id)));
+    !!findById(roomTree, 'progressBar') && !!findById(roomTree, 'progressFill') &&
+    !!findById(roomTree, 'progressKnob') &&
+    /touch-action:\s*none/.test(css) &&
+    ['curTime', 'durTime', 'muteBtn'].every(id => !findById(roomTree, id)));
 
   /* عرض المحتوى لا يتجاوز الشاشة */
   for (const view of [VIEWPORTS[0], VIEWPORTS[1], VIEWPORTS[4]]) {

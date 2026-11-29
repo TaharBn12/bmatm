@@ -174,7 +174,9 @@
     membersCount: $('membersCount'), organizerList: $('organizerList'), organizerCount: $('organizerCount'), organizerEmpty: $('organizerEmpty'),
     roomMain: $('roomMain'), mediaShell: $('mediaShell'),
     stage: $('stage'), player: $('player'), placeholder: $('playerPlaceholder'), ctrlbar: $('ctrlbar'),
-    videoFullscreen: $('videoFullscreenBtn'), playPause: $('playPauseBtn'),
+    videoFullscreen: $('videoFullscreenBtn'), playPause: $('playPauseBtn'), clickLayer: $('clickLayer'),
+    progressBar: $('progressBar'), progressFill: $('progressFill'), progressBuffer: $('progressBuffer'),
+    progressKnob: $('progressKnob'), progressTip: $('progressTip'),
     addVideoBtn: $('addVideoBtn'), youtubeSearchBtn: $('youtubeSearchBtn'), messagesBtn: $('messagesBtn'), messagesIcon: $('messagesIcon'), messagesCount: $('messagesCount'),
     youtubeSearchModal: $('youtubeSearchModal'), youtubeSearchClose: $('youtubeSearchClose'),
     youtubeSearchForm: $('youtubeSearchForm'), youtubeSearchInput: $('youtubeSearchInput'),
@@ -214,9 +216,14 @@
       session.applyingRemote = true;
       applyState(st, { initial: true });
       setTimeout(() => { session.applyingRemote = false; }, 350);
+      updateProgressUI();
       updatePlayIcon();
     },
     onStateChange: (d) => {
+      if (el.player && player.kind === 'youtube') {
+        if (d.ended) el.player.classList.add('is-youtube-ended');
+        else if (d.playing === true) el.player.classList.remove('is-youtube-ended');
+      }
       /* انتهاء الفيديو → قائمة الانتظار أولاً، ثم طبقة «التالي»؛
          التنفيذ التلقائي لجهاز واحد، والاختيار اليدوي متاح لكل من انضم. */
       if (d.ended) {
@@ -242,7 +249,8 @@
       if (d.type === 'retry' && session.videoParsed) {
         loadVideo(session.videoParsed, { autoplay: st.playing, initial: true });
       }
-    }
+    },
+    onTime: () => updateProgressUI()
   });
 
   /* ============================== التحقق من الحساب ============================== */
@@ -738,7 +746,13 @@
   function updateControlAccess() {
     const locked = !canControl();
     if (el.playPause) el.playPause.disabled = locked;
+    if (el.progressBar) {
+      el.progressBar.setAttribute('aria-disabled', locked ? 'true' : 'false');
+      el.progressBar.classList.toggle('is-locked', locked);
+      el.progressBar.title = locked ? 'جارٍ الاتصال بالغرفة؛ سيعمل التحكم تلقائياً بعد الانضمام' : 'اسحب للتقديم أو الترجيع';
+    }
     if (el.player) el.player.classList.toggle('player--view-only', locked);
+    updateProgressUI();
     if (player && player._video) player._video.controls = false;
     if (el.room) el.room.classList.toggle('room--viewer', locked);
     renderMembers();
@@ -916,6 +930,7 @@
       updateSyncBadge();
     }
 
+    updateProgressUI();
     updatePlayIcon();
     setTimeout(() => { session.applyingRemote = false; }, 240);
   }
@@ -1063,12 +1078,18 @@
 
     try {
       el.ctrlbar.hidden = parsed.kind === 'embed';
+      if (el.playPause) el.playPause.hidden = true;
       el.player.classList.toggle('is-embed', parsed.kind === 'embed');
+      el.player.classList.toggle('is-youtube', parsed.kind === 'youtube');
+      el.player.classList.remove('is-youtube-ended');
       pokeVideoUI();
       const loading = player.load(parsed, { autoplay: !!opts.autoplay, controls: false });
+      updateProgressUI();
       await loading;
       if (version !== videoLoadVersion) return;
       if (el.placeholder) { el.placeholder.remove(); el.placeholder = null; }
+      if (el.playPause) el.playPause.hidden = parsed.kind === 'embed';
+      updateProgressUI();
 
       /* الموضع: عند الانضمام نحسب الوقت المتوقع، وإلا نستخدم الموضع المحفوظ */
       const target = opts.initial ? expectedPos() : (st.pos || 0);
@@ -1154,6 +1175,7 @@
     clearInterval(session._uiTimer);
     session._uiTimer = setInterval(() => {
       if (!session.ready) return;
+      updateProgressUI();
       updatePlayIcon();
       updateSyncBadge();
     }, 500);
@@ -3481,7 +3503,7 @@
   function wireUI() {
     restoreChatDraft();
     updateFullscreenButton();
-    /* ---- زر تشغيل/إيقاف واحد؛ والنقر على صورة الفيديو ينفّذ الوظيفة نفسها ---- */
+    /* ---- زر التشغيل المخصص في وسط الفيديو ---- */
     const togglePlay = () => {
       if (!requireControl()) return;
       if (!player.isReady()) {
@@ -3489,25 +3511,36 @@
         return U.toast('لم يكتمل تحميل الفيديو بعد', 'warn');
       }
       if (player.isPlaying()) { player.pause(); st.playing = false; }
-      else { player.play(); st.playing = true; }
+      else {
+        if (el.player) el.player.classList.remove('is-youtube-ended');
+        player.play();
+        st.playing = true;
+      }
       updatePlayIcon();
       pokeVideoUI();
       localControl('toggle');
     };
     if (el.playPause) el.playPause.addEventListener('click', togglePlay);
+    if (el.clickLayer) {
+      let lastSurfaceClick = 0;
+      el.clickLayer.addEventListener('click', () => {
+        const now = Date.now();
+        if (now - lastSurfaceClick < 320) return;
+        lastSurfaceClick = now;
+        togglePlay();
+      });
+    }
 
-    /* النقر على سطح الفيديو نفسه يبدّل التشغيل (النقرة المزدوجة تُحسب نقرة واحدة).
-       نقرات زر ملء الشاشة وطبقات التحميل لا تصل إلى هنا. */
-    let lastPlayerClick = 0;
-    el.player.addEventListener('click', (e) => {
-      const t = e.target;
-      if (t && t.closest && (t.closest('.video-fullscreen') ||
-        t.closest('.player__overlay') || t.closest('.player__placeholder'))) return;
-      const now = Date.now();
-      if (now - lastPlayerClick < 320) return;   /* تفادي النقر المزدوج */
-      lastPlayerClick = now;
-      togglePlay();
-    });
+    if (el.progressBar) {
+      el.progressBar.addEventListener('pointerdown', onProgressPointerDown);
+      el.progressBar.addEventListener('pointermove', onProgressPointerMove);
+      el.progressBar.addEventListener('pointerup', event => finishProgressPointer(event, false));
+      el.progressBar.addEventListener('pointercancel', event => finishProgressPointer(event, true));
+      el.progressBar.addEventListener('pointerleave', () => {
+        if (!progressDragging && el.progressTip) el.progressTip.hidden = true;
+      });
+      el.progressBar.addEventListener('keydown', onProgressKeyDown);
+    }
 
     if (el.videoFullscreen) el.videoFullscreen.addEventListener('click', async () => {
       const fullscreen = currentFullscreenElement();
@@ -3910,7 +3943,8 @@
         }
       }
       const tag = (e.target.tagName || '').toLowerCase();
-      const interactive = ['input', 'textarea', 'select', 'button', 'a', 'summary'].includes(tag) || e.target.isContentEditable;
+      const interactive = ['input', 'textarea', 'select', 'button', 'a', 'summary'].includes(tag) ||
+        e.target.isContentEditable || (e.target.getAttribute && e.target.getAttribute('role') === 'slider');
       if (interactive && e.key !== 'Escape') return;
       if (e.key === ' ' || e.code === 'Space') { e.preventDefault(); togglePlay(); }
       else if (e.key.toLowerCase() === 'c') copy(roomUrl(), 'تم نسخ رابط الغرفة');
@@ -4042,8 +4076,147 @@
     });
   }
 
-  /* ============================== واجهة صغيرة ============================== */
-  /* طبقة التحكم صارت أسفل الفيديو وظاهرة دائماً — لا إخفاء تلقائي */
+  /* ============================== واجهة المشغّل المخصصة ============================== */
+  let progressDragging = false;
+  let progressPointerId = null;
+  let progressPreview = null;
+
+  function progressDuration() {
+    if (!player.isReady() || !player.canSync()) return 0;
+    const duration = Number(player.getDuration());
+    return Number.isFinite(duration) && duration > 0 ? duration : 0;
+  }
+
+  function progressTimeAt(clientX) {
+    const duration = progressDuration();
+    if (!duration || !el.progressBar) return 0;
+    const rect = el.progressBar.getBoundingClientRect();
+    const width = Math.max(1, Number(rect.width) || 0);
+    const fraction = Math.max(0, Math.min(1, (Number(clientX) - (Number(rect.left) || 0)) / width));
+    return fraction * duration;
+  }
+
+  function setProgressTip(time, percent) {
+    if (!el.progressTip || !el.progressBar) return;
+    const duration = progressDuration();
+    if (!duration || !canControl()) { el.progressTip.hidden = true; return; }
+    const pct = Math.max(0, Math.min(100, Number(percent) || 0));
+    el.progressTip.textContent = U.fmtTime(time) + ' / ' + U.fmtTime(duration);
+    el.progressTip.style.left = pct + '%';
+    el.progressTip.hidden = false;
+  }
+
+  function updateProgressUI() {
+    if (!el.progressBar) return;
+    const duration = progressDuration();
+    const ready = player.isReady() && player.canSync();
+    const locked = !canControl() || !ready || !duration;
+    const rawCurrent = ready ? Number(player.getCurrentTime()) : 0;
+    const actual = Number.isFinite(rawCurrent) ? Math.max(0, rawCurrent) : 0;
+    const current = Math.min(duration || actual, progressDragging && progressPreview !== null ? progressPreview : actual);
+    const percent = duration ? Math.max(0, Math.min(100, current / duration * 100)) : 0;
+    let buffered = 0;
+    try {
+      if (player._video && player._video.buffered && player._video.buffered.length) {
+        const end = Number(player._video.buffered.end(player._video.buffered.length - 1));
+        if (Number.isFinite(end)) buffered = end;
+      } else if (player._yt && typeof player._yt.getVideoLoadedFraction === 'function') {
+        const fraction = Number(player._yt.getVideoLoadedFraction());
+        if (Number.isFinite(fraction)) buffered = fraction * duration;
+      }
+    } catch (error) { /* buffering is decorative; an unavailable range must not affect seeking */ }
+    const bufferedPercent = duration ? Math.max(percent, Math.min(100, Math.max(0, buffered / duration * 100))) : 0;
+
+    el.progressBar.setAttribute('aria-disabled', locked ? 'true' : 'false');
+    el.progressBar.setAttribute('aria-valuemax', String(Math.floor(duration || 0)));
+    el.progressBar.setAttribute('aria-valuenow', String(Math.floor(current || 0)));
+    el.progressBar.setAttribute('aria-valuetext', U.fmtTime(current) + ' من ' + U.fmtTime(duration));
+    el.progressBar.setAttribute('tabindex', locked ? '-1' : '0');
+    el.progressBar.title = locked ? 'سيظهر شريط التقدّم بعد تحميل فيديو قابل للتنقّل' : 'اسحب للتقديم أو الترجيع';
+    el.progressBar.classList.toggle('is-locked', locked);
+    if (el.progressFill) el.progressFill.style.width = percent + '%';
+    if (el.progressBuffer) el.progressBuffer.style.width = bufferedPercent + '%';
+    if (el.progressKnob) el.progressKnob.style.left = percent + '%';
+  }
+
+  function seekToPosition(sec) {
+    if (!requireControl() || !player.isReady() || !player.canSync()) return false;
+    const duration = progressDuration();
+    if (!duration) return false;
+    const to = Math.max(0, Math.min(duration, Number(sec) || 0));
+    player.seek(to);
+    st.pos = to;
+    st.t = serverNow();
+    if (el.player) el.player.classList.remove('is-youtube-ended');
+    localControl('seek');
+    updateProgressUI();
+    pokeVideoUI();
+    return true;
+  }
+
+  function onProgressPointerDown(event) {
+    if (!el.progressBar || el.progressBar.getAttribute('aria-disabled') === 'true') return;
+    if (event.button !== undefined && event.button !== 0) return;
+    event.preventDefault();
+    progressDragging = true;
+    progressPointerId = event.pointerId === undefined ? null : event.pointerId;
+    progressPreview = progressTimeAt(event.clientX);
+    el.progressBar.classList.add('is-active');
+    try { if (el.progressBar.setPointerCapture && progressPointerId !== null) el.progressBar.setPointerCapture(progressPointerId); } catch (error) { }
+    updateProgressUI();
+    setProgressTip(progressPreview, durationPercent(progressPreview));
+  }
+
+  function durationPercent(time) {
+    const duration = progressDuration();
+    return duration ? Math.max(0, Math.min(100, (Number(time) || 0) / duration * 100)) : 0;
+  }
+
+  function onProgressPointerMove(event) {
+    if (!el.progressBar) return;
+    if (progressDragging) {
+      if (progressPointerId !== null && event.pointerId !== undefined && event.pointerId !== progressPointerId) return;
+      progressPreview = progressTimeAt(event.clientX);
+      updateProgressUI();
+      setProgressTip(progressPreview, durationPercent(progressPreview));
+      return;
+    }
+    const time = progressTimeAt(event.clientX);
+    setProgressTip(time, durationPercent(time));
+  }
+
+  function finishProgressPointer(event, cancelled) {
+    if (!progressDragging || !el.progressBar) return;
+    if (progressPointerId !== null && event && event.pointerId !== undefined && event.pointerId !== progressPointerId) return;
+    const target = cancelled ? null : progressTimeAt(event && event.clientX !== undefined ? event.clientX : 0);
+    const pointerId = progressPointerId;
+    progressDragging = false;
+    progressPointerId = null;
+    progressPreview = null;
+    el.progressBar.classList.remove('is-active');
+    try { if (pointerId !== null && el.progressBar.releasePointerCapture) el.progressBar.releasePointerCapture(pointerId); } catch (error) { }
+    if (target !== null) seekToPosition(target);
+    if (el.progressTip) el.progressTip.hidden = true;
+    updateProgressUI();
+  }
+
+  function onProgressKeyDown(event) {
+    if (!el.progressBar || el.progressBar.getAttribute('aria-disabled') === 'true') return;
+    const duration = progressDuration();
+    const current = player.getCurrentTime();
+    let target = null;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') target = current - (event.shiftKey ? 30 : 5);
+    else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') target = current + (event.shiftKey ? 30 : 5);
+    else if (event.key === 'PageDown') target = current - 30;
+    else if (event.key === 'PageUp') target = current + 30;
+    else if (event.key === 'Home') target = 0;
+    else if (event.key === 'End') target = duration;
+    if (target === null) return;
+    event.preventDefault();
+    seekToPosition(target);
+  }
+
+  /* طبقة التحكم تابعة للموقع؛ لا نعتمد على عناصر يوتيوب الأصلية. */
   function pokeVideoUI() {
     if (!el.player) return;
     el.player.classList.remove('is-ui-hidden');
@@ -4062,7 +4235,7 @@
       el.playPause.setAttribute('title', label);
       el.playPause.setAttribute('aria-pressed', playing ? 'true' : 'false');
       const icon = el.playPause.querySelector('.ic');
-      if (icon) icon.innerHTML = IC.html(playing ? 'pause' : 'play', 21);
+      if (icon) icon.innerHTML = IC.html(playing ? 'pause' : 'play', 28);
     }
   }
 
@@ -4085,15 +4258,7 @@
     canAutoAdvance,
     sysMessage,
     /** الانتقال الزمني الآمن — ينشر الحالة إن كان لدى المستخدم صلاحية التحكم */
-    seekTo(sec) {
-      if (!requireControl() || !player.isReady()) return false;
-      const to = Math.max(0, Number(sec) || 0);
-      player.seek(to);
-      st.pos = to;
-      localControl('seek');
-      pokeVideoUI();
-      return true;
-    },
+    seekTo(sec) { return seekToPosition(sec); },
     /** تشغيل عنصر من قائمة التشغيل (يمرّ عبر بوابة الصلاحية نفسها) */
     playQueueItemById(id) {
       const item = (session.queue || []).find(x => String(x.id) === String(id));
