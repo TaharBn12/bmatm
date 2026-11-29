@@ -22,6 +22,8 @@ try {
   room.player._video.dispatch('loadedmetadata');
   await wait(20);
   check(room.player.isReady(), 'test player reached its real ready state');
+  check(env.byId.get('playPauseBtn').getAttribute('aria-pressed') === 'false',
+    'the single playback control starts in the paused state');
 
   const state = (rev, playing, updatedBy, pos) => ({
     url: videoUrl, kind: 'file', rev, playing, pos, t: Date.now(), updatedBy,
@@ -30,12 +32,16 @@ try {
   room.onRemoteState(state(100, true, 'active-tab', 15));
   await wait(270);
   check(room.state.playing && room.player.isPlaying(), 'newer shared play state starts playback');
+  check(env.byId.get('playPauseBtn').getAttribute('aria-pressed') === 'true',
+    'the button switches to pause while the shared video is playing');
 
   const transport = room.session.transport;
   const writes = [];
   transport.publishState = snapshot => new Promise(resolve => writes.push({ snapshot: { ...snapshot }, resolve }));
-  env.byId.get('centerPlayBtn').dispatch('click', {});
+  env.byId.get('playPauseBtn').dispatch('click', {});
   await wait(70);
+  check(env.byId.get('playPauseBtn').getAttribute('aria-pressed') === 'false',
+    'the button returns to play immediately after a pause click');
   check(writes.length === 1 && writes[0].snapshot.playing === false,
     'the simulated delayed write contains the earlier pause snapshot');
 
@@ -49,7 +55,7 @@ try {
   const roomStore = fs.readFileSync(new URL('../../java-server/src/com/watchtogether/RoomStore.java', import.meta.url), 'utf8');
   check(roomStore.includes('clientRev < currentRev') && roomStore.includes('stored.remove("authoritative")'),
     'the WebSocket server rejects stale revisions and strips client-forged authority flags');
-  console.log('Playback state: 5 checks passed (late pause acknowledgements, remote resume, and server stale-write guards)');
+  console.log('Playback state: 11 checks passed (single-button state, late pause acknowledgements, remote resume, and server stale-write guards)');
 } finally {
   env.dispose();
 }

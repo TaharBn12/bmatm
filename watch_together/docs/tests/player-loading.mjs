@@ -29,6 +29,13 @@ try {
   assert.equal(e.player.isReady(), true);
   checks++;
 
+  let nativeVideoFullscreenCalls = 0;
+  e.player._video.webkitEnterFullscreen = () => { nativeVideoFullscreenCalls++; };
+  assert.equal(await e.player.enterNativeFullscreen(), true,
+    'native HTML video fullscreen API is used when available');
+  assert.equal(nativeVideoFullscreenCalls, 1);
+  checks++;
+
   const timeout = make();
   await assert.rejects(timeout.player.load(file('slow'), { timeoutMs: 25 }), /مهلة/);
   assert.equal(timeout.player.state, timeout.S.ERROR);
@@ -111,6 +118,31 @@ try {
   assert.equal(blockedEmbed.container.querySelector('.player__retry').hidden, true,
     'retry is hidden for an embedding restriction that cannot be fixed by reloading');
   assert.match(blockedEmbed.container.querySelector('.player__overlay-text').textContent, /رمز 150/);
+  checks++;
+
+  const ytFullscreen = make();
+  let ytConfig = null, iframeFullscreenCalls = 0, ytIframe = null;
+  ytFullscreen.sandbox.YT = {
+    Player: function (_holder, config) {
+      ytConfig = config;
+      ytIframe = new ytFullscreen.El('iframe');
+      ytIframe.requestFullscreen = () => { iframeFullscreenCalls++; return Promise.resolve(); };
+      this.getIframe = () => ytIframe;
+      this.mute = () => {};
+      this.unMute = () => {};
+      this.destroy = () => {};
+      setTimeout(() => config.events.onReady(), 0);
+      return this;
+    }
+  };
+  await ytFullscreen.player.load({ kind: 'youtube', id: 'dQw4w9WgXcQ' }, { controls: false });
+  assert.equal(ytConfig.playerVars.controls, 0, 'YouTube interface stays hidden in the room');
+  assert.equal(ytConfig.playerVars.fs, 1, 'fullscreen is permitted for the external room button');
+  assert.equal(await ytFullscreen.player.enterNativeFullscreen(), true,
+    'YouTube iframe receives a native fullscreen request');
+  assert.equal(iframeFullscreenCalls, 1);
+  assert.equal(ytIframe.getAttribute('allowfullscreen'), 'true');
+  assert.match(ytIframe.getAttribute('allow'), /fullscreen/);
   checks++;
 
   const hls = make();

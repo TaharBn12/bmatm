@@ -453,8 +453,6 @@ for (const v of VIEWPORTS) {
    5) دعم الهاتف: أهداف اللمس · الكتابة · العرض · الأفق
    ========================================================= */
 {
-  /* الأب الحقيقي لعنصر الوقت (span.vc__times) من الشجرة */
-
   const ctx = ctxOf(VIEWPORTS[1]);
   const chatFabDisplay = val(chatFabEl, 'display', ctx);
   t('فقاعة الغرفة مرئية دائماً على الهاتف والحاسوب', chatFabDisplay === 'grid' &&
@@ -463,7 +461,7 @@ for (const v of VIEWPORTS) {
     /\.room-body #chat \.chat__foot\s*\{[^}]*flex:\s*0 0 auto/s.test(css) &&
     /visualViewport/.test(roomJs) && /chatInput\.addEventListener\('focus'/.test(roomJs));
   const tapChecks = [
-    ['زر التشغيل المركزي', 'centerPlayBtn', ['width', 'height'], 44],
+    ['زر التشغيل/الإيقاف', 'playPauseBtn', ['width', 'height'], 44],
     ['زر ملء الشاشة', 'videoFullscreenBtn', ['width', 'height'], 44],
     ['فقاعة الدردشة الدائرية', 'chatFab', ['width', 'height'], 44],
     ['زر الإرسال في الدردشة', 'chatSend', ['width', 'height'], 44],
@@ -491,10 +489,10 @@ for (const v of VIEWPORTS) {
     /-webkit-text-size-adjust\s*:\s*100%/.test(css));
   t('لا وميض أزرق عند اللمس (-webkit-tap-highlight-color)',
     /-webkit-tap-highlight-color\s*:\s*transparent/.test(css));
-  t('سحب شريط التقدّم لا يمرّر الصفحة (touch-action: none)',
-    val(byIdProbe('progressBar'), 'touch-action', ctx) === 'none', val(byIdProbe('progressBar'), 'touch-action', ctx));
-  t('شريط التحكم مبسّط بلا أوقات وأزرار محذوفة',
-    ['curTime', 'durTime', 'playPauseBtn', 'muteBtn'].every(id => !findById(roomTree, id)));
+  t('شريط المشغّل يقتصر على زر تشغيل/إيقاف بلا شريط تقدم أو أدوات أخرى',
+    !!findById(roomTree, 'playPauseBtn') &&
+    ['progressBar', 'progressFill', 'progressBuffer', 'progressKnob', 'progressTip', 'curTime', 'durTime', 'muteBtn']
+      .every(id => !findById(roomTree, id)));
 
   /* عرض المحتوى لا يتجاوز الشاشة */
   for (const view of [VIEWPORTS[0], VIEWPORTS[1], VIEWPORTS[4]]) {

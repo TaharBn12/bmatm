@@ -363,7 +363,7 @@ async function testWebSocket() {
   await wait(140);
 
   t('ws: الضيف متصل بالسيرفر نفسه', guest.sandbox.WTRoom.session.transport.kind === 'ws' && guest.byId.get('statusBadge').getAttribute('data-state') === 'online');
-  t('ws: المشارك غير المنظّم يملك تحكم المشاهدة', guest.sandbox.WTRoom.session.role === 'viewer' && !guest.byId.get('centerPlayBtn').disabled);
+  t('ws: المشارك غير المنظّم يملك تحكم المشاهدة', guest.sandbox.WTRoom.session.role === 'viewer' && !guest.byId.get('playPauseBtn').disabled);
   t('ws: الضيف حصل على نفس الفيديو', !!findVideo(guest) && findVideo(guest).src === VIDEO_A, findVideo(guest) && findVideo(guest).src);
 
   const guestCopy = createRoomEnv({ search: `?id=${ROOM}`, WebSocket: server.FakeWebSocket, globals, store: accountStore(viewerUserId) });
@@ -408,7 +408,7 @@ async function testWebSocket() {
   t('ws: زر تعيين منظّم يظهر للمنشئ', !!roleButton);
   if (roleButton) roleButton.dispatch('click', {});
   await wait(100);
-  t('ws: المنظّم الجديد يحصل على صلاحية التحكم', guest.sandbox.WTRoom.session.role === 'organizer' && !guest.byId.get('centerPlayBtn').disabled);
+  t('ws: المنظّم الجديد يحصل على صلاحية التحكم', guest.sandbox.WTRoom.session.role === 'organizer' && !guest.byId.get('playPauseBtn').disabled);
 
   const playQueue = guest.byId.get('playlistBtn');
   playQueue.dispatch('click', {});
@@ -421,7 +421,7 @@ async function testWebSocket() {
   /* إزالة دور المنظّم تغيّر إدارة الغرفة فقط، لا تحكم المشاهدة. */
   await host.sandbox.WTRoom.session.transport.setMemberRole(guest.sandbox.WTRoom.session.clientId, 'viewer');
   await wait(100);
-  t('ws: إزالة المنظّم لا تقفل التحكم على المشارك', guest.sandbox.WTRoom.session.role === 'viewer' && !guest.byId.get('centerPlayBtn').disabled);
+  t('ws: إزالة المنظّم لا تقفل التحكم على المشارك', guest.sandbox.WTRoom.session.role === 'viewer' && !guest.byId.get('playPauseBtn').disabled);
 
   host.sandbox.WTRoom.setVideo(VIDEO_A);
   await wait(200);
@@ -511,7 +511,7 @@ async function testSupabase() {
   await enter(guest, 'طهّار');
   await wait(200);
   t('sb: الضيف لم ينشئ صف غرفة جديداً', sb.calls.roomCreate === createsAfterHost);
-  t('sb: المشارك يبدأ كمشاهد لكنه يستطيع التحكم بالمشاهدة', guest.sandbox.WTRoom.session.role === 'viewer' && !guest.byId.get('centerPlayBtn').disabled);
+  t('sb: المشارك يبدأ كمشاهد لكنه يستطيع التحكم بالمشاهدة', guest.sandbox.WTRoom.session.role === 'viewer' && !guest.byId.get('playPauseBtn').disabled);
 
   const guestCopy = mk('?id=SB001', false, viewerUserId);
   await enter(guestCopy, 'طهّار');
@@ -540,7 +540,7 @@ async function testSupabase() {
 
   await host.sandbox.WTRoom.session.transport.setMemberRole(guest.sandbox.WTRoom.session.clientId, 'organizer');
   await wait(180);
-  t('sb: RPC يعيّن المنظّم ويحدّث دوره', guest.sandbox.WTRoom.session.role === 'organizer' && !guest.byId.get('centerPlayBtn').disabled);
+  t('sb: RPC يعيّن المنظّم ويحدّث دوره', guest.sandbox.WTRoom.session.role === 'organizer' && !guest.byId.get('playPauseBtn').disabled);
   const spoofJoin = await sb.fetchStub('/rest/v1/rpc/wt_join_room', { method: 'POST', body: JSON.stringify({
     p_room_id: 'SB001', p_client_id: guest.sandbox.WTRoom.session.clientId,
     p_member_token: 'z'.repeat(64), p_display_name: 'انتحال'
@@ -578,7 +578,7 @@ async function testSupabase() {
 
   await host.sandbox.WTRoom.session.transport.setMemberRole(guest.sandbox.WTRoom.session.clientId, 'viewer');
   await wait(160);
-  t('sb: سحب دور المنظّم لا يقفل تحكم المشاهدة', guest.sandbox.WTRoom.session.role === 'viewer' && !guest.byId.get('centerPlayBtn').disabled);
+  t('sb: سحب دور المنظّم لا يقفل تحكم المشاهدة', guest.sandbox.WTRoom.session.role === 'viewer' && !guest.byId.get('playPauseBtn').disabled);
   guestCopy.sandbox.WTRoom.session.transport.close();
   guestCopy.dispose();
 }

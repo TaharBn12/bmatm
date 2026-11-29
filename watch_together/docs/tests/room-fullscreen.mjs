@@ -74,7 +74,22 @@ try {
   button.click();
   check(!stage.classList.contains('is-app-fullscreen'), 'the fallback mode can be closed from the player button');
 
-  console.log(`Player fullscreen: ${checks} checks passed (native request, hide-navigation hint, exit, rejection, fallback)`);
+  const player = env.sandbox.WTRoom.player;
+  const previousIsReady = player.isReady;
+  const previousNativeRequest = player.enterNativeFullscreen;
+  let iosNativeRequests = 0;
+  player.isReady = () => true;
+  player.enterNativeFullscreen = () => { iosNativeRequests++; return Promise.resolve(true); };
+  env.sandbox.navigator.userAgent = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15';
+  button.click();
+  await wait(15);
+  check(iosNativeRequests === 1 && !stage.classList.contains('is-app-fullscreen') && !documentStub.fullscreenElement,
+    'iPhone requests the native video player before the room fullscreen fallback');
+  player.isReady = previousIsReady;
+  player.enterNativeFullscreen = previousNativeRequest;
+  env.sandbox.navigator.userAgent = 'node';
+
+  console.log(`Player fullscreen: ${checks} checks passed (room fullscreen, iPhone native-player routing, fallback)`);
 } finally {
   env.dispose();
 }

@@ -174,10 +174,7 @@
     membersCount: $('membersCount'), organizerList: $('organizerList'), organizerCount: $('organizerCount'), organizerEmpty: $('organizerEmpty'),
     roomMain: $('roomMain'), mediaShell: $('mediaShell'),
     stage: $('stage'), player: $('player'), placeholder: $('playerPlaceholder'), ctrlbar: $('ctrlbar'),
-    videoFullscreen: $('videoFullscreenBtn'),
-    centerPlay: $('centerPlayBtn'),
-    progressBar: $('progressBar'), progressFill: $('progressFill'), progressBuffer: $('progressBuffer'),
-    progressKnob: $('progressKnob'), progressTip: $('progressTip'),
+    videoFullscreen: $('videoFullscreenBtn'), playPause: $('playPauseBtn'),
     addVideoBtn: $('addVideoBtn'), youtubeSearchBtn: $('youtubeSearchBtn'), messagesBtn: $('messagesBtn'), messagesIcon: $('messagesIcon'), messagesCount: $('messagesCount'),
     youtubeSearchModal: $('youtubeSearchModal'), youtubeSearchClose: $('youtubeSearchClose'),
     youtubeSearchForm: $('youtubeSearchForm'), youtubeSearchInput: $('youtubeSearchInput'),
@@ -217,7 +214,6 @@
       session.applyingRemote = true;
       applyState(st, { initial: true });
       setTimeout(() => { session.applyingRemote = false; }, 350);
-      updateProgressUI();
       updatePlayIcon();
     },
     onStateChange: (d) => {
@@ -246,8 +242,7 @@
       if (d.type === 'retry' && session.videoParsed) {
         loadVideo(session.videoParsed, { autoplay: st.playing, initial: true });
       }
-    },
-    onTime: () => updateProgressUI()
+    }
   });
 
   /* ============================== التحقق من الحساب ============================== */
@@ -742,12 +737,7 @@
 
   function updateControlAccess() {
     const locked = !canControl();
-    if (el.centerPlay) el.centerPlay.disabled = locked;
-    if (el.progressBar) {
-      el.progressBar.setAttribute('aria-disabled', locked ? 'true' : 'false');
-      el.progressBar.classList.toggle('is-locked', locked);
-      el.progressBar.title = locked ? 'جارٍ الاتصال بالغرفة؛ سيعمل التحكم تلقائياً بعد الانضمام' : 'اسحب للتقديم أو الترجيع';
-    }
+    if (el.playPause) el.playPause.disabled = locked;
     if (el.player) el.player.classList.toggle('player--view-only', locked);
     if (player && player._video) player._video.controls = false;
     if (el.room) el.room.classList.toggle('room--viewer', locked);
@@ -927,7 +917,6 @@
     }
 
     updatePlayIcon();
-    updateProgressUI();
     setTimeout(() => { session.applyingRemote = false; }, 240);
   }
 
@@ -1092,7 +1081,6 @@
         }, 1200);
       }
       updatePlayIcon();
-      updateProgressUI();
       updateSyncBadge();
     } catch (err) {
       if (version !== videoLoadVersion || (err && err.code === 'load-cancelled')) return;
@@ -1166,7 +1154,6 @@
     clearInterval(session._uiTimer);
     session._uiTimer = setInterval(() => {
       if (!session.ready) return;
-      updateProgressUI();
       updatePlayIcon();
       updateSyncBadge();
     }, 500);
@@ -2547,7 +2534,6 @@
       });
     }
     window.addEventListener('orientationchange', () => setTimeout(() => {
-      updateProgressUI();
       if (session.chatOpen) positionChatPanel();
       scrollChat(true);
     }, 320));
@@ -2838,6 +2824,13 @@
     saveChatPreferences();
     if (session.chatOpen) positionChatPanel();
     updateChatPositionResetButton();
+  }
+
+  function isIOSDevice() {
+    const nav = window.navigator || {};
+    const userAgent = String(nav.userAgent || '');
+    return /iPhone|iPad|iPod/i.test(userAgent) ||
+      (nav.platform === 'MacIntel' && Number(nav.maxTouchPoints) > 1);
   }
 
   function currentFullscreenElement() {
@@ -3488,7 +3481,7 @@
   function wireUI() {
     restoreChatDraft();
     updateFullscreenButton();
-    /* ---- تشغيل/إيقاف (من زر التحكم أسفل الفيديو، أو الزر الكبير، أو النقر على الفيديو) ---- */
+    /* ---- زر تشغيل/إيقاف واحد؛ والنقر على صورة الفيديو ينفّذ الوظيفة نفسها ---- */
     const togglePlay = () => {
       if (!requireControl()) return;
       if (!player.isReady()) {
@@ -3501,32 +3494,20 @@
       pokeVideoUI();
       localControl('toggle');
     };
-    if (el.centerPlay) el.centerPlay.addEventListener('click', togglePlay);
+    if (el.playPause) el.playPause.addEventListener('click', togglePlay);
 
     /* النقر على سطح الفيديو نفسه يبدّل التشغيل (النقرة المزدوجة تُحسب نقرة واحدة).
-       نقرات شريط التحكم والزر الكبير وطبقات التحميل لا تصل إلى هنا. */
+       نقرات زر ملء الشاشة وطبقات التحميل لا تصل إلى هنا. */
     let lastPlayerClick = 0;
     el.player.addEventListener('click', (e) => {
       const t = e.target;
-      if (t && t.closest && (t.closest('.vcontrols') || t.closest('.vcenter') || t.closest('.video-fullscreen') ||
+      if (t && t.closest && (t.closest('.video-fullscreen') ||
         t.closest('.player__overlay') || t.closest('.player__placeholder'))) return;
       const now = Date.now();
       if (now - lastPlayerClick < 320) return;   /* تفادي النقر المزدوج */
       lastPlayerClick = now;
       togglePlay();
     });
-
-    /* ---- تقديم/ترجيع بمفاتيح الأسهم فقط (لا أزرار في الواجهة) ---- */
-    const skip = (delta) => {
-      if (!requireControl()) return;
-      if (!player.isReady()) return U.toast('لا يوجد فيديو يعمل', 'warn');
-      const to = Math.max(0, player.getCurrentTime() + delta);
-      player.seek(to);
-      st.pos = to;
-      localControl('seek');
-      updateProgressUI();
-      pokeVideoUI();
-    };
 
     if (el.videoFullscreen) el.videoFullscreen.addEventListener('click', async () => {
       const fullscreen = currentFullscreenElement();
@@ -3546,6 +3527,15 @@
         catch (error) { U.toast('أغلق وضع ملء الشاشة الحالي أولاً', 'warn'); return; }
       }
 
+      /* على iPhone/iPad اطلب شاشة الفيديو الأصلية قبل ملء شاشة الغرفة. */
+      if (isIOSDevice() && player.isReady() && typeof player.enterNativeFullscreen === 'function') {
+        const nativeRequest = player.enterNativeFullscreen();
+        if (nativeRequest) {
+          try { if (await nativeRequest) return; }
+          catch (error) { /* نتابع إلى ملء شاشة الغرفة كحل بديل */ }
+        }
+      }
+
       const request = el.stage.requestFullscreen || el.stage.webkitRequestFullscreen;
       if (!request) {
         /* آخر بديل للمتصفحات التي لا تتيح Fullscreen API للعناصر. */
@@ -3563,58 +3553,6 @@
         syncChatWidgetFullscreen();
         U.toast('لم يسمح المتصفح بملء الشاشة. اضغط الزر مجدداً أو استخدم وضع ملء الشاشة في المتصفح.', 'warn', 5000);
       }
-    });
-
-    /* ---- شريط التقدم داخل الفيديو (سحب باللمس والفأرة + معاينة الوقت) ---- */
-    const ratioFromEvent = (ev) => {
-      const rect = el.progressBar.getBoundingClientRect();
-      return U.clamp(1 - ((ev.clientX - rect.left) / rect.width), 0, 1);   /* RTL: التقدم من اليمين */
-    };
-    const showTip = (ev) => {
-      if (!el.progressTip || !player.isReady()) return;
-      const dur = player.getDuration();
-      if (!dur) return;
-      const ratio = ratioFromEvent(ev);
-      el.progressTip.textContent = U.fmtTime(ratio * dur);
-      el.progressTip.style.insetInlineStart = (ratio * 100) + '%';
-      el.progressTip.hidden = false;
-    };
-    const hideTip = () => { if (el.progressTip) el.progressTip.hidden = true; };
-    const seekFromEvent = (ev) => {
-      if (!canControl()) return;
-      const dur = player.getDuration();
-      if (!dur) return;
-      const to = ratioFromEvent(ev) * dur;
-      player.seek(to);
-      st.pos = to;
-      updateProgressUI();
-    };
-    let dragging = false;
-    el.progressBar.addEventListener('pointerdown', (e) => {
-      if (!canControl() || !player.isReady()) return;
-      dragging = true;
-      el.progressBar.classList.add('is-active');
-      try { el.progressBar.setPointerCapture(e.pointerId); } catch (err) { }
-      showTip(e);
-      seekFromEvent(e);
-      pokeVideoUI();
-    });
-    el.progressBar.addEventListener('pointermove', (e) => { showTip(e); if (dragging) seekFromEvent(e); });
-    el.progressBar.addEventListener('pointerleave', hideTip);
-    const endDrag = () => {
-      if (!dragging) return;
-      dragging = false;
-      el.progressBar.classList.remove('is-active');
-      hideTip();
-      localControl('seek');
-    };
-    el.progressBar.addEventListener('pointerup', endDrag);
-    el.progressBar.addEventListener('pointercancel', endDrag);
-    el.progressBar.addEventListener('keydown', (e) => {
-      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-      e.preventDefault();
-      e.stopPropagation();             /* لا تنفّذ اختصار الصفحة مرة ثانية */
-      skip(e.key === 'ArrowLeft' ? 5 : -5);   /* RTL: اليسار يتقدم */
     });
 
     /* ---- أدوات المشاهدة ---- */
@@ -3975,8 +3913,6 @@
       const interactive = ['input', 'textarea', 'select', 'button', 'a', 'summary'].includes(tag) || e.target.isContentEditable;
       if (interactive && e.key !== 'Escape') return;
       if (e.key === ' ' || e.code === 'Space') { e.preventDefault(); togglePlay(); }
-      else if (e.key === 'ArrowLeft') { e.preventDefault(); skip(+10); }
-      else if (e.key === 'ArrowRight') { e.preventDefault(); skip(-10); }
       else if (e.key.toLowerCase() === 'c') copy(roomUrl(), 'تم نسخ رابط الغرفة');
       else if (e.key.toLowerCase() === 'd') setChatOpen(!session.chatOpen);
       else if (e.key === 'Escape') {
@@ -4115,36 +4051,18 @@
 
   function updatePlayIcon() {
     if (!st.playing || !player.isReady()) clearAutoplayPrompt();
-    const playing = player.isReady() ? (player.isPlaying() || !!st.playing) : !!st.playing;
+    const playing = !!st.playing;
     if (el.player) {
       el.player.classList.toggle('is-playing', playing);
       if (!playing) el.player.classList.remove('is-ui-hidden');
     }
-    /* الزر الكبير في المنتصف يظهر فقط عندما يكون الفيديو جاهزاً ومتوقفاً */
-    if (el.centerPlay) {
-      el.centerPlay.hidden = playing || !player.isReady() || !!(el.ctrlbar && el.ctrlbar.hidden);
-    }
-  }
-
-  function updateProgressUI() {
-    if (!player.isReady()) {
-      return;
-    }
-    const cur = player.getCurrentTime();
-    const dur = player.getDuration();
-    const pct = dur ? U.clamp((cur / dur) * 100, 0, 100) : 0;
-    el.progressFill.style.width = pct + '%';
-    el.progressKnob.style.insetInlineStart = pct + '%';
-    el.progressBar.setAttribute('aria-valuenow', String(Math.round(cur)));
-
-    /* التخزين المؤقت (للملفات و HLS فقط) */
-    const v = player._video;
-    if (v && v.buffered && v.buffered.length && dur) {
-      let end = 0;
-      for (let i = 0; i < v.buffered.length; i++) {
-        if (v.buffered.start(i) <= cur && v.buffered.end(i) > end) end = v.buffered.end(i);
-      }
-      el.progressBuffer.style.width = U.clamp((end / dur) * 100, 0, 100) + '%';
+    if (el.playPause) {
+      const label = playing ? 'إيقاف الفيديو' : 'تشغيل الفيديو';
+      el.playPause.setAttribute('aria-label', label);
+      el.playPause.setAttribute('title', label);
+      el.playPause.setAttribute('aria-pressed', playing ? 'true' : 'false');
+      const icon = el.playPause.querySelector('.ic');
+      if (icon) icon.innerHTML = IC.html(playing ? 'pause' : 'play', 21);
     }
   }
 
@@ -4172,7 +4090,6 @@
       const to = Math.max(0, Number(sec) || 0);
       player.seek(to);
       st.pos = to;
-      updateProgressUI();
       localControl('seek');
       pokeVideoUI();
       return true;

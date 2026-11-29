@@ -33,8 +33,7 @@ const run = async () => {
     'authStatus', 'room', 'roomSub', 'roomCodeText', 'copyCodeBtn', 'statusBadge', 'statusText',
     'copyLinkBtn', 'shareBtn', 'qrBtn', 'diagBtn', 'leaveBtn', 'drawerOpenBtn', 'drawerCloseBtn',
     'drawerScrim', 'roomDrawer', 'organizerList', 'organizerCount', 'membersList', 'membersCount',
-    'sideMembersCount', 'stage', 'player', 'playerPlaceholder', 'ctrlbar', 'videoFullscreenBtn', 'centerPlayBtn',
-    'progressBar', 'progressFill', 'progressBuffer', 'progressKnob', 'progressTip',
+    'sideMembersCount', 'stage', 'player', 'playerPlaceholder', 'ctrlbar', 'videoFullscreenBtn', 'playPauseBtn',
     'addVideoBtn', 'youtubeSearchBtn', 'youtubeSearchModal', 'youtubeSearchTitle', 'youtubeSearchClose',
     'youtubeSearchForm', 'youtubeSearchInput', 'youtubeSearchSubmit', 'youtubeSearchStatus', 'youtubeSearchResults',
     'messagesBtn', 'messagesCount', 'playlistBtn', 'playlistCount',
@@ -49,6 +48,9 @@ const run = async () => {
   ];
   const missing = needed.filter(id => !byId.has(id));
   t('كل عناصر الواجهة الجديدة موجودة', missing.length === 0, missing.join(','));
+  t('زر تشغيل/إيقاف واحد واضح ومتاح دائماً أسفل الفيديو',
+    byId.get('playPauseBtn').getAttribute('aria-label') === 'تشغيل الفيديو' &&
+    byId.get('playPauseBtn').getAttribute('aria-pressed') === 'false');
   t('أزرار التكبير البصري للفيديو أُزيلت وبقي زر ملء الشاشة',
     !/videoZoom|video-zoom|PLAYER_ZOOM|playerZoom/.test(html + fs.readFileSync(path.join(base, 'assets/js/room.js'), 'utf8')) &&
     byId.get('videoFullscreenBtn').getAttribute('aria-label') === 'ملء الشاشة');
@@ -61,7 +63,7 @@ const run = async () => {
   const savedRole = sandbox.WTRoom.session.role;
   sandbox.WTRoom.session.role = 'viewer';
   t('المشارك المنضم يتحكم بالمشاهدة دون طلب موافقة أو ترقية دوره',
-    sandbox.WTRoom.canControl() && !byId.get('centerPlayBtn').disabled);
+    sandbox.WTRoom.canControl() && !byId.get('playPauseBtn').disabled);
   sandbox.WTRoom.session.role = savedRole;
   t('نص الغرفة يوضح أن التحكم متاح لكل مشارك منضم بلا طلب صلاحية',
     /أي مشارك منضم بدء عرضه للجميع دون طلب صلاحية/.test(html) && /لا يحتاج التحكم بالمشاهدة إلى موافقة المنظّم/.test(html));
@@ -84,9 +86,8 @@ const run = async () => {
   const chatTag = mainSlice.indexOf('<section class="chat');
   const between = mainSlice.slice(mainSlice.indexOf('id="mediaShell"'), widgetTag);
   /* كل ما داخل بطاقة المشغّل مسموح؛ فقاعة الدردشة تبدأ بعدها كعنصر عائم مستقل. */
-  const allowedIds = new Set(['mediaShell', 'stage', 'player', 'playerPlaceholder', 'centerPlayBtn', 'videoFullscreenBtn', 'clickLayer',
-    'ctrlbar', 'videoFullscreenBtn', 'iconPlay', 'iconPause', 'curTime', 'durTime', 'progressBar', 'progressBuffer',
-    'progressFill', 'progressKnob', 'progressTip', 'muteBtn', 'iconSound', 'iconMuted']);
+  const allowedIds = new Set(['mediaShell', 'stage', 'player', 'playerPlaceholder', 'playPauseBtn', 'videoFullscreenBtn', 'clickLayer',
+    'ctrlbar']);
   const strayIds = [...between.matchAll(/id="([^"]+)"/g)].map(m => m[1]).filter(id => !allowedIds.has(id));
   const strayClasses = [...between.matchAll(/class="([^"]+)"/g)].map(m => m[1])
     .flatMap(c => c.split(/\s+/)).filter(c => ['room-bar', 'player-actions', 'change-bar', 'chat', 'player-action', 'rtopbar', 'drawer-open'].includes(c));
@@ -109,8 +110,9 @@ const run = async () => {
   t('المشاركون في القائمة الجانبية والرسائل خارجها',
     html.indexOf('id="membersPanel"') < html.indexOf('id="roomMain"') &&
     html.indexOf('id="membersPanel"') < html.indexOf('id="chat"'));
-  t('الشاشة بلا شريط صوت أو ملء شاشة أو تقديم/ترجيع',
-    !/id="(volRange|playPauseBtn|muteBtn|curTime|durTime|skipBackBtn|skipFwdBtn)"/.test(html));
+  t('شريط المشغّل يحتوي زر تشغيل/إيقاف واحداً بلا مسار أو كتم أو تقديم/ترجيع',
+    html.includes('id="playPauseBtn"') &&
+    !/id="(progressBar|progressFill|progressBuffer|progressKnob|progressTip|volRange|muteBtn|curTime|durTime|skipBackBtn|skipFwdBtn)"/.test(html));
   t('أزرار الأدوات الثلاثة تحت المشغّل',
     html.indexOf('id="addVideoBtn"') < html.indexOf('id="messagesBtn"') && html.indexOf('id="messagesBtn"') < html.indexOf('id="playlistBtn"'));
   t('شبكة معلومات المشاركين القديمة محذوفة', !/id="info(Grid|Transport|Provider|Controller|Role|Sync|Code)"/.test(html));
@@ -126,7 +128,7 @@ const run = async () => {
   t('الهوية تأتي من الحساب المسجّل', sandbox.WTRoom.session.name === 'أمين بن علي');
   t('مؤشر الاتصال المحلي ظاهر', byId.get('statusText').textContent === 'محلي فقط', byId.get('statusText').textContent);
   t('مؤشر اتصال صغير فقط في رأس الغرفة', !!byId.get('statusBadge').querySelector('.dot'));
-  t('المستخدم الحالي منشئ ويملك التحكم', sandbox.WTRoom.session.role === 'owner' && !byId.get('centerPlayBtn').disabled, sandbox.WTRoom.session.role);
+  t('المستخدم الحالي منشئ ويملك التحكم', sandbox.WTRoom.session.role === 'owner' && !byId.get('playPauseBtn').disabled, sandbox.WTRoom.session.role);
 
   await wait(80);
   t('أنا في قائمة المشاركين', byId.get('membersList').innerHTML.includes('أمين بن علي'));
@@ -134,7 +136,7 @@ const run = async () => {
   t('المنشئ يظهر بقائمة المنظّمين', byId.get('organizerList').innerHTML.includes('أمين بن علي'));
   t('عداد المشاركين يساوي 1', byId.get('membersCount').textContent === '1' && byId.get('sideMembersCount').textContent === '1');
   env.sandbox.WTRoom.session.transport.emit('settings', { controlMode: 'owner' });
-  t('إعداد خادم قديم لا يعيد قفل التحكم', env.sandbox.WTRoom.session.controlMode === 'everyone' && !byId.get('centerPlayBtn').disabled);
+  t('إعداد خادم قديم لا يعيد قفل التحكم', env.sandbox.WTRoom.session.controlMode === 'everyone' && !byId.get('playPauseBtn').disabled);
   env.sandbox.WTRoom.session.transport.emit('members', [
     { id: env.sandbox.WTRoom.session.clientId, name: 'أمين بن علي', role: 'owner', userKey: 'account-a' },
     { id: 'same-account-other-tab', name: 'أمين بن علي', role: 'viewer', userKey: 'account-a' },
@@ -283,7 +285,7 @@ const run = async () => {
   byId.get('playlistCloseBtn').dispatch('click', {});
   t('زر إغلاق قائمة التشغيل يعمل', byId.get('playlistModal').hidden);
 
-  const clickIds = ['videoFullscreenBtn', 'centerPlayBtn', 'progressBar', 'addVideoBtn', 'youtubeSearchBtn', 'youtubeSearchClose',
+  const clickIds = ['videoFullscreenBtn', 'playPauseBtn', 'addVideoBtn', 'youtubeSearchBtn', 'youtubeSearchClose',
     'chatPositionResetBtn', 'messagesBtn', 'playlistBtn', 'chatFab', 'chatCloseBtn',
     'drawerOpenBtn', 'drawerCloseBtn', 'copyCodeBtn', 'copyLinkBtn', 'qrBtn', 'leaveBtn', 'clearChatBtn',
     'sbMeBtn', 'meClose', 'meSave', 'meSignout', 'cancelUrlBtn', 'applyUrlBtn', 'playlistCloseBtn'];
