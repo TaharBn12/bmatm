@@ -41,7 +41,7 @@
     let ctx = state.contexts.get(id);
     if (!ctx) {
       ctx = { id,uid:state.uid,peer:seed && seed.peer,canSend:!!(seed && seed.can_send),messages:new Map(),ids:new Set(),cursor:null,oldest:null,more:false,initialized:false,
-        controller:new AbortController(),loadToken:0,loading:false,sendBusy:false,editBusy:false,readBusy:false,lastRead:'0',peerRead:null,typing:false,lastTyping:0,outbox:new Map(),draft:null,renderKey:'',scrollTop:null };
+        controller:new AbortController(),loadToken:0,loading:false,sendBusy:false,editBusy:false,readBusy:false,lastRead:'0',peerRead:null,typing:false,lastTyping:0,outbox:new Map(),reacting:new Set(),draft:null,renderKey:'',scrollTop:null };
       ctx.draft = savedDraft(ctx); getOutbox(ctx); state.contexts.set(id,ctx);
     }
     return ctx;
@@ -107,13 +107,25 @@
     const own = m.sender_id === state.uid, deleted = !!m.deleted_at, read = own && numeric(ctx.peerRead) && !newer(m.id,ctx.peerRead);
     const room = !deleted && m.kind === 'room' && /^[A-Z0-9]{4,12}$/.test(m.room_id || '');
     const callLog = !deleted && m.kind === 'call';
-    const content = deleted ? '<p class="dm-text">حُذفت هذه الرسالة</p>' : callLog ? '<div class="dm-call-log"><span class="dm-call-log__ic" aria-hidden="true">' + icon('phoneCall',16) + '</span><span dir="auto">' + esc(m.body) + '</span></div>' : room ? '<a class="dm-invite" href="room.html?id=' + encodeURIComponent(m.room_id) + '">' + icon('film',26) + '<span><small>دعوة إلى غرفة مشاهدة</small><strong>' + esc(m.body) + '</strong></span><span class="dm-invite-arrow">' + icon('arrowLeft',16) + '</span></a>' : '<p class="dm-text" dir="auto">' + esc(m.body) + '</p>';
+    const content = deleted
+      ? '<p class="dm-text">حُذفت هذه الرسالة</p>'
+      : callLog
+        ? '<div class="dm-call-log"><span class="dm-call-log__ic" aria-hidden="true">' + icon('phoneCall',16) + '</span><span dir="auto">' + esc(m.body) + '</span></div>'
+        : room
+          ? '<a class="dm-invite" href="room.html?id=' + encodeURIComponent(m.room_id) + '">' + icon('film',26) + '<span><small' + (m.room_private ? ' class="dm-invite-private"' : '') + '>' + (m.room_private ? 'دعوة إلى غرفة خاصة · للأعضاء المدعوين' : 'دعوة إلى غرفة مشاهدة') + '</small><strong>' + esc(m.body) + '</strong></span><span class="dm-invite-arrow">' + icon('arrowLeft',16) + '</span></a>'
+          : '<p class="dm-text" dir="auto">' + esc(m.body) + '</p>';
+    const emojiSet = ['❤️','😂','😮','😢','😡','👍'];
+    const reactions = !deleted && Array.isArray(m.reactions) ? m.reactions.filter(r => r && emojiSet.includes(r.emoji) && Number(r.count) > 0) : [];
+    const reactionHTML = reactions.length ? '<div class="dm-reactions" aria-label="التفاعلات">' + reactions.map(r =>
+      '<button type="button" class="dm-reaction-chip' + (r.mine ? ' is-mine' : '') + '" data-react-emoji="' + esc(r.emoji) + '" data-message-id="' + esc(m.id) + '" aria-label="' + esc(r.emoji) + '، ' + Number(r.count) + ' تفاعلات' + (r.mine ? '، تفاعلك' : '') + '">' + esc(r.emoji) + '<span>' + Number(r.count) + '</span></button>'
+    ).join('') + '</div>' : '';
     let actions = '';
     if (!deleted) actions = callLog
-      ? '<button type="button" data-msg-action="copy" title="نسخ" aria-label="نسخ نص المكالمة">' + icon('copy',14) + '</button>' + (own ? '<button type="button" data-msg-action="delete" title="حذف للجميع" aria-label="حذف سجل المكالمة">' + icon('trash',14) + '</button>' : '')
-      : (ctx.canSend ? '<button type="button" data-msg-action="reply" title="رد" aria-label="رد على الرسالة">' + icon('reply',14) + '</button>' : '') + '<button type="button" data-msg-action="copy" title="نسخ" aria-label="نسخ الرسالة">' + icon('copy',14) + '</button>' + (own && ctx.canSend && m.kind === 'text' ? '<button type="button" data-msg-action="edit" title="تعديل" aria-label="تعديل الرسالة">' + icon('pencil',14) + '</button>' : '') + (own ? '<button type="button" data-msg-action="delete" title="حذف للجميع" aria-label="حذف رسالتك للجميع">' + icon('trash',14) + '</button>' : '');
+      ? (ctx.canSend ? '<button type="button" data-msg-action="react" title="إضافة تفاعل" aria-label="إضافة تفاعل" aria-expanded="false">' + icon('smile',14) + '</button>' : '') + '<button type="button" data-msg-action="copy" title="نسخ" aria-label="نسخ نص المكالمة">' + icon('copy',14) + '</button>' + (own ? '<button type="button" data-msg-action="delete" title="حذف للجميع" aria-label="حذف سجل المكالمة">' + icon('trash',14) + '</button>' : '')
+      : (ctx.canSend ? '<button type="button" data-msg-action="reply" title="رد" aria-label="رد على الرسالة">' + icon('reply',14) + '</button><button type="button" data-msg-action="react" title="إضافة تفاعل" aria-label="إضافة تفاعل" aria-expanded="false">' + icon('smile',14) + '</button>' : '') + '<button type="button" data-msg-action="copy" title="نسخ" aria-label="نسخ الرسالة">' + icon('copy',14) + '</button>' + (own && ctx.canSend && m.kind === 'text' ? '<button type="button" data-msg-action="edit" title="تعديل" aria-label="تعديل الرسالة">' + icon('pencil',14) + '</button>' : '') + (own ? '<button type="button" data-msg-action="delete" title="حذف للجميع" aria-label="حذف رسالتك للجميع">' + icon('trash',14) + '</button>' : '');
+    const picker = !deleted && ctx.canSend ? '<div class="dm-reaction-picker" role="group" aria-label="اختر تفاعلاً" hidden>' + emojiSet.map(emoji => '<button type="button" data-react-emoji="' + esc(emoji) + '" data-message-id="' + esc(m.id) + '" aria-label="تفاعل ' + esc(emoji) + '">' + esc(emoji) + '</button>').join('') + '</div>' : '';
     if (ctx.editBusy) actions = actions.replace(/<button /g,'<button disabled ');
-    return '<article class="dm-row' + (own ? '' : ' dm-row--other') + (deleted ? ' is-deleted' : '') + '" data-message="' + esc(m.id) + '" role="listitem" aria-label="' + (own ? 'رسالتك' : 'رسالة من ' + esc((ctx.peer && ctx.peer.display_name) || 'الطرف الآخر')) + '"><div class="dm-bubble">' + (deleted ? '' : quote(ctx,m)) + content + '<div class="dm-meta"><time datetime="' + esc(m.created_at) + '">' + esc(time(m.created_at)) + '</time>' + (m.edited_at && !deleted ? '<span>عُدّلت</span>' : '') + (own && !deleted ? '<span class="' + (read ? 'is-read' : '') + '" title="' + (read ? 'قُرئت' : 'حُفظت على الخادم') + '">' + icon(read ? 'doubleCheck' : 'check',13) + '</span>' : '') + '</div></div>' + (actions ? '<div class="dm-actions">' + actions + '</div>' : '') + '</article>';
+    return '<article class="dm-row' + (own ? '' : ' dm-row--other') + (deleted ? ' is-deleted' : '') + '" data-message="' + esc(m.id) + '" role="listitem" aria-label="' + (own ? 'رسالتك' : 'رسالة من ' + esc((ctx.peer && ctx.peer.display_name) || 'الطرف الآخر')) + '"><div class="dm-bubble">' + (deleted ? '' : quote(ctx,m)) + content + '<div class="dm-meta"><time datetime="' + esc(m.created_at) + '">' + esc(time(m.created_at)) + '</time>' + (m.edited_at && !deleted ? '<span>عُدّلت</span>' : '') + (own && !deleted ? '<span class="' + (read ? 'is-read' : '') + '" title="' + (read ? 'قُرئت' : 'حُفظت على الخادم') + '">' + icon(read ? 'doubleCheck' : 'check',13) + '</span>' : '') + '</div></div>' + reactionHTML + ((actions || picker) ? '<div class="dm-actions">' + actions + picker + '</div>' : '') + '</article>';
   }
   function pendingHTML(ctx,item) {
     return '<article class="dm-row" role="listitem" data-pending="' + esc(item.nonce) + '"><div class="dm-bubble"><p class="dm-text" dir="auto">' + esc(item.roomId ? 'دعوة: ' + item.roomTitle : item.body) + '</p><div class="dm-meta">' + (item.status === 'sending' ? '<span class="s-loader s-loader--sm"></span> جارٍ الإرسال' : 'لم يُؤكَّد الإرسال') + '</div></div>' + (item.status === 'failed' ? '<div class="dm-failed"><span>' + esc(item.error || 'تعذّر الإرسال') + '</span><button class="s-text-link" type="button" data-pending-action="retry"' + (!ctx.canSend || ctx.sendBusy ? ' disabled' : '') + '>إعادة المحاولة</button><button class="s-text-link" type="button" data-pending-action="discard">إزالة المسودة</button></div>' : '') + '</article>';
@@ -124,6 +136,7 @@
     $('chatRestriction').hidden = ctx.canSend; $('chatComposeArea').hidden = !ctx.canSend;
     $('chatInput').disabled = !ctx.canSend || ctx.editBusy; $('chatSend').disabled = !ctx.canSend || ctx.sendBusy;
     $('chatInvite').disabled = !ctx.canSend || ctx.sendBusy || !!ctx.draft.editId;
+    $('chatCreateRoom').disabled = !ctx.canSend || ctx.sendBusy || !!ctx.draft.editId;
     $('cancelReply').disabled = ctx.editBusy;
     $('chatReplyBar').hidden = !ctx.draft.replyId && !ctx.draft.editId;
     $('chatReplyTitle').textContent = ctx.draft.editId ? 'تعديل رسالتك' : 'رد على رسالة';
@@ -136,6 +149,7 @@
     const p = ctx.peer;
     $('chatPeer').innerHTML = p ? C.avatar(p,'sm') + '<span class="chat-peer-info"><strong>' + esc(p.display_name) + '</strong><small>' + (p.unavailable ? 'المحادثة السابقة متاحة للقراءة' : 'محادثة خاصة · ' + esc(S.MOODS[p.mood] || 'على مهل')) + '</small></span>' : '<span class="s-muted">جارٍ فتح المحادثة…</span>';
     $('chatProfile').hidden = !p || !!p.unavailable; $('chatBlock').hidden = !p || !!p.unavailable;
+    $('chatCreateRoom').hidden = !p || !!p.unavailable || !ctx.canSend;
     $('chatTyping').hidden = !ctx.typing || !ctx.canSend;
     /* المكالمات: الحالة تُشتق من الخادم؛ الزر يظهر للأصدقاء المقبولين فقط */
     if (window.WTCalls) { window.WTCalls.attach({id:ctx.id,peer:p,canSend:ctx.canSend}); window.WTCalls.syncButton(); }
@@ -379,6 +393,100 @@
     catch (err) { C.error('newChatError',err); }
     finally { state.friendBusy = false; buttons.forEach(b => { b.disabled = false; }); }
   };
+
+  function openPrivateRoomDialog() {
+    const ctx = state.active;
+    if (!ctx || !ctx.canSend || ctx.sendBusy || ctx.draft.editId) return;
+    C.error('createRoomError',null);
+    const saved = U.store.get('dm-private-room:' + ctx.uid + ':' + ctx.id,null);
+    if (saved && typeof saved.title === 'string' && saved.title.length <= 40 && typeof saved.videoUrl === 'string' && saved.videoUrl.length <= 2048 &&
+        /^[A-Z0-9]{4,12}$/.test(saved.roomId || '') && /^[a-f0-9]{48,128}$/.test(saved.ownerToken || '') && nonceOK(saved.nonce)) {
+      $('privateRoomTitle').value = saved.title;
+      $('privateRoomVideo').value = saved.videoUrl;
+    } else {
+      $('privateRoomTitle').value = ('سهرة مع ' + ((ctx.peer && ctx.peer.display_name) || 'صديق')).slice(0,40);
+      $('privateRoomVideo').value = '';
+    }
+    $('createRoomSubmit').disabled = !storageAvailable;
+    if (!storageAvailable) C.error('createRoomError',new Error('فعّل التخزين المحلي لضمان إعادة آمنة لإنشاء الغرفة.'));
+    if (!$('createRoomDialog').open) $('createRoomDialog').showModal();
+    $('privateRoomTitle').focus();
+  }
+  $('chatCreateRoom').onclick = openPrivateRoomDialog;
+  $('createRoomDialog').addEventListener('cancel',event => { if (state.active && state.active.sendBusy) event.preventDefault(); });
+  $('closeCreateRoom').onclick = () => { if (!state.active || !state.active.sendBusy) $('createRoomDialog').close(); };
+  $('cancelCreateRoom').onclick = () => { if (!state.active || !state.active.sendBusy) $('createRoomDialog').close(); };
+  const createRoomSubmitLabel = $('createRoomSubmit').innerHTML;
+  $('createRoomForm').onsubmit = async event => {
+    event.preventDefault();
+    const ctx = state.active, title = $('privateRoomTitle').value.replace(/\s+/g,' ').trim();
+    const rawVideo = $('privateRoomVideo').value.trim();
+    if (!ctx || !ctx.canSend || ctx.sendBusy || ctx.draft.editId) return;
+    C.error('createRoomError',null);
+    if (!storageAvailable) { C.error('createRoomError',new Error('فعّل التخزين المحلي لضمان إعادة آمنة لإنشاء الغرفة.')); return; }
+    if (!title || title.length > 40) { C.error('createRoomError',new Error('اسم الغرفة من حرف إلى 40 حرفاً.')); return; }
+    let videoUrl = '';
+    if (rawVideo) {
+      try {
+        const parsed = new URL(rawVideo);
+        if (!['http:','https:'].includes(parsed.protocol) || parsed.username || parsed.password || rawVideo.length > 2048) throw new Error('invalid');
+        videoUrl = parsed.href;
+      } catch (_) { C.error('createRoomError',new Error('استخدم رابط مشاهدة http أو https صالحاً.')); return; }
+    }
+    const jobKey = 'dm-private-room:' + ctx.uid + ':' + ctx.id;
+    let job = U.store.get(jobKey,null);
+    if (!job || job.title !== title || job.videoUrl !== videoUrl || !/^[A-Z0-9]{4,12}$/.test(job.roomId || '') || !/^[a-f0-9]{48,128}$/.test(job.ownerToken || '') || !nonceOK(job.nonce)) {
+      job = { title,videoUrl,roomId:U.randomCode((window.WT_CONFIG && window.WT_CONFIG.room && window.WT_CONFIG.room.codeLength) || 6),ownerToken:U.randomToken(32),nonce:U.randomToken(24) };
+      U.store.set(jobKey,job);
+    }
+    if (U.store.get(jobKey,null)?.nonce !== job.nonce) { C.error('createRoomError',new Error('تعذّر حفظ مفتاح إعادة المحاولة على هذا الجهاز.')); return; }
+    const profile = S.me() || {}, account = A.accountUser() || {};
+    const ownerName = String(profile.display_name || account.name || account.email || 'مضيف').slice(0,30);
+    ctx.sendBusy = true; $('createRoomSubmit').disabled = true; $('closeCreateRoom').disabled = true; $('cancelCreateRoom').disabled = true;
+    $('createRoomSubmit').innerHTML = '<span class="s-loader s-loader--sm"></span> جارٍ الإنشاء والإرسال…';
+    composer(ctx,false); C.error('chatError',null);
+    try {
+      let data, lastError;
+      for (let attempt=0; attempt<5; attempt++) {
+        try {
+          data = await S.call('create_private_room',{p_thread:ctx.id,p_room_id:job.roomId,p_title:title,p_video_url:videoUrl || null,
+            p_owner_token:job.ownerToken,p_owner_name:ownerName,p_nonce:job.nonce},ctx.controller.signal);
+          break;
+        } catch (err) {
+          lastError = err;
+          const collision = err.code === '42501' && /الغرفة يملكها منشئ آخر/.test(err.raw || err.message || '');
+          if (!collision || attempt === 4) throw err;
+          job.roomId = U.randomCode((window.WT_CONFIG && window.WT_CONFIG.room && window.WT_CONFIG.room.codeLength) || 6);
+          job.ownerToken = U.randomToken(32); U.store.set(jobKey,job);
+        }
+      }
+      if (!data && lastError) throw lastError;
+      const room = data && data.room, message = data && data.message;
+      if (!room || room.room_id !== job.roomId || room.is_private !== true || !message || message.kind !== 'room' || message.room_id !== job.roomId) throw new Error('استجابة إنشاء الغرفة غير مكتملة. أعد المحاولة بأمان.');
+      const id = room.room_id, roomTitle = String(room.title || title).slice(0,40);
+      U.store.set('owner:' + id,job.ownerToken); U.store.set('roomTitle:' + id,roomTitle);
+      if (U.store.get('owner:' + id,'') !== job.ownerToken) throw new Error('تعذّر حفظ صلاحية استضافة الغرفة على هذا الجهاز؛ أعد المحاولة دون إغلاق الصفحة.');
+      try { sessionStorage.setItem('wt:create:' + id,JSON.stringify({title:roomTitle,videoUrl:room.video_url || videoUrl,host:true,ownerToken:job.ownerToken,at:Date.now()})); } catch (_) { /* local owner key remains recoverable */ }
+      U.store.del(jobKey);
+      merge(ctx,[message],false);
+      const thread = state.threads.find(row => row.id === ctx.id);
+      if (thread) { thread.preview = message; thread.updated_at = message.created_at; state.threads.sort((a,b) => Date.parse(b.updated_at)-Date.parse(a.updated_at)); }
+      state.threadKey = '';
+      if (state.active === ctx) {
+        if ($('createRoomDialog').open) $('createRoomDialog').close();
+        render(ctx,'bottom',false);
+      }
+      listRender();
+      U.toast('أُنشئت الغرفة الخاصة وأُرسلت دعوتها إلى هذه المحادثة.','success',2600);
+    } catch (err) {
+      if (err.name !== 'AbortError') C.error('createRoomError',err);
+    } finally {
+      ctx.sendBusy = false; $('createRoomSubmit').disabled = !storageAvailable; $('closeCreateRoom').disabled = false; $('cancelCreateRoom').disabled = false;
+      $('createRoomSubmit').innerHTML = createRoomSubmitLabel;
+      if (state.active === ctx) { composer(ctx,false); render(ctx,'',false); }
+    }
+  };
+
   $('threadList').onclick = event => { const b = event.target.closest('[data-thread]'); if (b) selectThread(b.dataset.thread); };
   $('threadQuery').oninput = listRender; $('threadsMore').onclick = () => loadThreads(true,false);
   $('chatBack').onclick = () => { if (state.active) stopTyping(state.active); document.body.classList.remove('chat-open'); history.replaceState(null,'','messages.html'); $('threadQuery').focus({preventScroll:true}); };
@@ -400,6 +508,22 @@
   $('messagesMore').onclick = () => { if (state.active) loadMessages(state.active,true); };
   $('chatMessages').onclick = async event => {
     const ctx = state.active; if (!ctx) return;
+    const reaction = event.target.closest('[data-react-emoji]');
+    if (reaction) {
+      if (!ctx.canSend) return;
+      const id = reaction.dataset.messageId, emoji = reaction.dataset.reactEmoji;
+      if (!numeric(id) || !['❤️','😂','😮','😢','😡','👍'].includes(emoji) || ctx.reacting.has(id)) return;
+      ctx.reacting.add(id);
+      const row = reaction.closest('.dm-row'), picker = row && row.querySelector('.dm-reaction-picker');
+      if (picker) picker.hidden = true;
+      const toggle = row && row.querySelector('[data-msg-action="react"]'); if (toggle) toggle.setAttribute('aria-expanded','false');
+      try {
+        const updated = await S.call('react',{p_message:id,p_emoji:emoji},ctx.controller.signal);
+        merge(ctx,[updated],false); render(ctx,'',false);
+      } catch (err) { if (err.name !== 'AbortError') C.error('chatError',err); }
+      finally { ctx.reacting.delete(id); }
+      return;
+    }
     const pending = event.target.closest('[data-pending-action]');
     if (pending) {
       const item = ctx.outbox.get(pending.closest('[data-pending]').dataset.pending); if (!item) return;
@@ -419,6 +543,11 @@
     const b = event.target.closest('[data-msg-action]'); if (!b) return;
     const m = ctx.messages.get(b.closest('[data-message]').dataset.message); if (!m || m.deleted_at) return;
     const action = b.dataset.msgAction; if (ctx.editBusy) return;
+    if (action === 'react') {
+      const picker = b.closest('.dm-row').querySelector('.dm-reaction-picker');
+      if (picker) { picker.hidden = !picker.hidden; b.setAttribute('aria-expanded',String(!picker.hidden)); }
+      return;
+    }
     if (action === 'reply') { if (ctx.draft.editId) cancelReply(ctx); ctx.draft.replyId = m.id; persistDraft(ctx); composer(ctx,true); $('chatInput').focus(); }
     if (action === 'edit') { if (!ctx.draft.editId) ctx.draft.beforeEdit = {text:ctx.draft.text,replyId:ctx.draft.replyId}; ctx.draft.editId = m.id; ctx.draft.replyId = null; ctx.draft.text = m.body; persistDraft(ctx); composer(ctx,true); $('chatInput').focus(); }
     if (action === 'copy') { try { const copied = await U.copyText(m.kind === 'room' ? new URL('room.html?id=' + encodeURIComponent(m.room_id),location.href).href : m.body); if (copied === false) throw new Error('copy'); U.toast('نُسخت الرسالة','success'); } catch (_) { C.error('chatError',new Error('تعذّر النسخ في هذا المتصفح.')); } }
@@ -428,6 +557,14 @@
       catch (err) { C.error('chatError',err); if (b.isConnected) b.disabled = false; }
     }
   };
+  document.addEventListener('click', event => {
+    if (event.target.closest('.dm-reaction-picker') || event.target.closest('[data-msg-action="react"]')) return;
+    document.querySelectorAll('.dm-reaction-picker:not([hidden])').forEach(picker => {
+      picker.hidden = true;
+      const toggle = picker.closest('.dm-row') && picker.closest('.dm-row').querySelector('[data-msg-action="react"]');
+      if (toggle) toggle.setAttribute('aria-expanded','false');
+    });
+  });
   $('chatEmojis').innerHTML = ['🍿','🎬','✨','❤️','😂','🙌','👀','🔥','👍','🤍','🌙','🎧'].map(e => '<button type="button" aria-label="إضافة ' + e + '">' + e + '</button>').join('');
   $('chatEmojiToggle').onclick = () => { $('chatEmojis').hidden = !$('chatEmojis').hidden; $('chatEmojiToggle').setAttribute('aria-expanded',String(!$('chatEmojis').hidden)); };
   $('chatEmojis').onclick = event => { const b = event.target.closest('button'), ctx = state.active; if (!b || !ctx) return; const input = $('chatInput'), emoji = b.textContent; if (input.value.length + emoji.length > 2000) return; input.setRangeText(emoji,input.selectionStart,input.selectionEnd,'end'); ctx.draft.text = input.value; persistDraft(ctx); composer(ctx,false); input.focus(); typing(ctx); };

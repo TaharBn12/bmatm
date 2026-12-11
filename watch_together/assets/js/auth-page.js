@@ -18,7 +18,7 @@
   };
 
   const params = new URLSearchParams(location.search);
-  const nextUrl = params.get('next') || 'index.html';
+  const nextUrl = params.get('next') || 'messages.html';
   const roomParam = params.get('room');
 
   /* إذا وصلنا من غرفة معيّنة → نعود إليها بعد الدخول */
@@ -28,9 +28,9 @@
       const root = new URL('.', location.href), next = new URL(nextUrl, root);
       const file = next.pathname.slice(root.pathname.length);
       if (next.origin === root.origin && next.pathname === root.pathname + file &&
-        ['index.html', 'room.html', 'profile.html', 'friends.html', 'messages.html'].includes(file)) return file + next.search + next.hash;
+        ['index.html', 'rooms.html', 'room.html', 'profile.html', 'friends.html', 'messages.html'].includes(file)) return file + next.search + next.hash;
     } catch (_) { /* never follow an external or malformed return URL */ }
-    return 'index.html';
+    return 'messages.html';
   }
 
   /* ---------- إن كان لديه حساب صالح → حوّله مباشرة ---------- */

@@ -176,7 +176,7 @@ try {
   await wait(140);
   assert.ok(leaveOrder.started && leaveOrder.delivered - leaveOrder.started >= 90 && leaveOrder.closed >= leaveOrder.delivered,
     `transport closes only after attendance is removed: ${JSON.stringify(leaveOrder)}`);
-  assert.equal(leaving.sandbox.location.href, 'index.html', 'the room redirects after cleanup');
+  assert.equal(leaving.sandbox.location.href, 'rooms.html', 'leaving a room returns to the room catalogue after cleanup');
   assert.equal(leaving.sandbox.WTRoom.session.leaving, true, 'presence pulses stop as soon as exit begins');
   checks++;
 

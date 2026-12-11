@@ -18,16 +18,16 @@
     const me = user ? (saved && saved.user_id === user.id ? saved : { user_id:user.id,display_name:user.name,avatar_path:user.avatar_path }) : null;
     const key = JSON.stringify([user && user.id,me && me.display_name,me && me.avatar_path,counts.incoming,counts.unread]);
     if (key === navKey) return; navKey = key;
-    $('socialNav').innerHTML = '<a class="s-brand" href="index.html" aria-label="WatchTogether — الغرف"><span class="s-brand-mark">' + icon('play', 21) + '</span><span>Watch<span class="s-brand-light">Together</span><small>المساحة المشتركة</small></span></a>' +
+    $('socialNav').innerHTML = '<a class="s-brand" href="messages.html" aria-label="WatchTogether — الرسائل"><span class="s-brand-mark">' + icon('chat', 21) + '</span><span>Watch<span class="s-brand-light">Together</span><small>مساحتك الاجتماعية</small></span></a>' +
       '<div class="s-nav-caption">مساحتك</div><nav class="s-nav-links" aria-label="التنقل الرئيسي">' +
-      [['index','home','الغرف','index.html'],['profile','user','ملفي','profile.html'],['friends','users','الأصدقاء','friends.html'],['messages','chat','الرسائل','messages.html']].map(([key, i, label, href]) => '<a href="' + href + '" class="s-nav-link' + (page === key ? ' is-current' : '') + '"' + (page === key ? ' aria-current="page"' : '') + '>' + icon(i, 21) + '<span>' + label + '</span>' + ((key === 'friends' && counts.incoming) || (key === 'messages' && counts.unread) ? '<b class="s-nav-count">' + Math.min(99, Number(key === 'friends' ? counts.incoming : counts.unread)) + '</b>' : '') + '</a>').join('') + '</nav>' +
+      [['messages','chat','الرسائل','messages.html'],['search','search','البحث','search.html'],['profile','user','ملفي','profile.html'],['friends','users','الأصدقاء','friends.html']].map(([key, i, label, href]) => '<a href="' + href + '" class="s-nav-link' + (page === key ? ' is-current' : '') + '"' + (page === key ? ' aria-current="page"' : '') + '>' + icon(i, 21) + '<span>' + label + '</span>' + ((key === 'friends' && counts.incoming) || (key === 'messages' && counts.unread) ? '<b class="s-nav-count">' + Math.min(99, Number(key === 'friends' ? counts.incoming : counts.unread)) + '</b>' : '') + '</a>').join('') + '</nav>' +
       '<div class="s-nav-bottom">' + (me ? '<a class="s-mini-profile" href="profile.html">' + avatar(me, 'sm') + '<span><strong>' + esc(me.display_name) + '</strong><small>مساحتك الشخصية</small></span></a><button type="button" class="s-icon-btn" id="socialLogout" title="تسجيل الخروج" aria-label="تسجيل الخروج">' + icon('logout', 18) + '</button>' : '<a class="s-btn s-btn--primary" href="' + authLink() + '">' + icon('login', 18) + ' تسجيل الدخول</a>') + '</div>';
     if ($('socialLogout')) $('socialLogout').onclick = async () => {
       if (!await confirm({ title: 'تسجيل الخروج؟', body: 'ستُحذف مسودات الدردشة المحلية من هذا الجهاز. تبقى الرسائل المحفوظة في حسابك.', label: 'تسجيل الخروج' })) return;
-      $('socialLogout').disabled = true; await A.signOut(); location.href = 'index.html';
+      $('socialLogout').disabled = true; await A.signOut(); location.href = 'messages.html';
     };
     const header = $('socialHeader');
-    if (header) header.innerHTML = '<a class="s-mobile-brand" href="index.html" aria-label="الغرف">' + icon('play', 20) + '</a><span class="s-breadcrumb">مساحتي <span>/</span> <strong>' + titles[page] + '</strong></span><a class="s-icon-btn s-header-avatar" href="profile.html" aria-label="ملفي">' + avatar(me || {}, 'xs') + '</a>';
+    if (header) header.innerHTML = '<a class="s-mobile-brand" href="messages.html" aria-label="الرسائل">' + icon('chat', 20) + '</a><span class="s-breadcrumb">مساحتي <span>/</span> <strong>' + titles[page] + '</strong></span><a class="s-icon-btn s-header-avatar" href="profile.html" aria-label="ملفي">' + avatar(me || {}, 'xs') + '</a>';
   }
   function authLink() {
     return 'auth.html?reauth=1&next=' + encodeURIComponent(location.pathname.split('/').pop() + location.search);
@@ -52,7 +52,7 @@
     $('socialContent').hidden = true; $('socialState').hidden = false; $('socialState').innerHTML = loading(); nav();
     await A.validSession(); nav();
     if (!A.accountUser()) {
-      $('socialState').innerHTML = empty('lock', 'لك مساحة هنا أيضًا', 'سجّل الدخول لتخصّص ملفك، وتجد رفاق المشاهدة، وتبدأ محادثاتك الخاصة.', '<a class="s-btn s-btn--primary" href="' + authLink() + '">' + icon('login', 18) + ' تسجيل الدخول</a><a class="s-text-link" href="index.html">متابعة إلى الغرف كضيف</a>');
+      $('socialState').innerHTML = empty('lock', 'هذه مساحتك الخاصة', 'سجّل الدخول لتخصّص ملفك، وتجد رفاق المشاهدة، وتبدأ محادثاتك الخاصة.', '<a class="s-btn s-btn--primary" href="' + authLink() + '">' + icon('login', 18) + ' تسجيل الدخول</a><a class="s-text-link" href="search.html">متابعة إلى البحث</a>');
       return false;
     }
     try {

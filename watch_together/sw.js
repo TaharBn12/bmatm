@@ -6,19 +6,20 @@
    ========================================================= */
 'use strict';
 
-const VERSION = 'wt-v1.1.0';
+const VERSION = 'wt-v1.2.0';
 const SHELL = VERSION + '-shell';
 const RUNTIME = VERSION + '-runtime';
 const OFFLINE_URL = 'offline.html';
 
 const PRECACHE = [
   'index.html',
+  'messages.html',
+  'rooms.html',
   'search.html',
   'room.html',
   'auth.html',
   'profile.html',
   'friends.html',
-  'messages.html',
   OFFLINE_URL,
   'manifest.webmanifest',
   'assets/css/app.css',
@@ -101,7 +102,7 @@ self.addEventListener('fetch', (event) => {
           '<body style="margin:0;min-height:100vh;display:grid;place-items:center;background:#080C14;color:#E8DCC6;font-family:Cairo,system-ui,sans-serif;text-align:center;padding:24px">' +
           '<div><h1 style="font-size:20px">لا يوجد اتصال بالإنترنت</h1>' +
           '<p style="color:#9AA8B8;font-size:14px">تحقّق من الشبكة ثم أعد المحاولة.</p>' +
-          '<a href="index.html" style="display:inline-block;margin-top:12px;padding:10px 18px;border-radius:12px;background:#C5A572;color:#141006;font-weight:800;text-decoration:none">العودة للغرف</a></div></body></html>',
+          '<a href="messages.html" style="display:inline-block;margin-top:12px;padding:10px 18px;border-radius:12px;background:#C5A572;color:#141006;font-weight:800;text-decoration:none">العودة إلى الرسائل</a></div></body></html>',
           { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
         );
       }

@@ -527,7 +527,7 @@ export function cleanupSql(root = ROOT) {
   return readSql('06-cleanup-cron.sql', root);
 }
 
-/** (07) ملفات الأعضاء والأصدقاء والمحادثات الخاصة — إضافة آمنة بعد 01 */
+/** (07) ملفات الأعضاء والأصدقاء والمحادثات الخاصة — بعد مخطط 01/02/03 و04-room-management */
 export function socialSql(root = ROOT) {
   return readSql('07-social.sql',root);
 }

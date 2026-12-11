@@ -234,7 +234,7 @@ try {
   ]) {
     const page = await makePage(device);
     /* Minimal lobby: floating plus/X, persistent cards, account-only creation and direct account entry. */
-    await page.goto(`${base}/index.html?local=1`);
+    await page.goto(`${base}/rooms.html?local=1`);
     assert.equal(await page.locator('.hero, .features, .steps, .site-footer, [href="discover.html"]').count(), 0);
     assert.equal(await page.locator('#creator').isVisible(), false);
     await page.click('#createToggle');
@@ -255,7 +255,7 @@ try {
     await page.click('#createToggle');
     await page.click('#createBtn');
     await waitFor(page, () => document.querySelectorAll('.room-tile').length === 1);
-    assert.ok(page.url().includes('index.html'), 'creation adds a card without entering the room');
+    assert.ok(page.url().includes('rooms.html'), 'creation adds a card without entering the room');
     assert.equal(await page.locator('#creator').isVisible(), false);
     await page.reload();
     await waitFor(page, () => document.querySelectorAll('.room-tile').length === 1);
@@ -274,16 +274,10 @@ try {
     assert.equal(await ownerCard.locator('.room-tile__menu-toggle').getAttribute('aria-expanded'), 'false');
     await ownerCard.locator('.room-tile__menu-toggle').click();
     assert.equal(await ownerCard.locator('.room-tile__menu-toggle').getAttribute('aria-expanded'), 'true');
-    assert.equal(await ownerCard.locator('[data-room-action]').count(), 3, 'owner sees only the three management actions');
-    assert.deepEqual(await ownerCard.locator('[data-room-action]').allTextContents(), ['الإعدادات', 'التعديل', 'الحذف']);
-    await ownerCard.locator('[data-room-action="settings"]').click();
-    assert.equal(await page.locator('#roomActionDialog').isVisible(), true);
-    await page.locator('[name="isPrivate"]').check();
-    assert.equal(await page.locator('[name="controlMode"]').count(), 0, 'playback control is no longer an owner-only setting');
-    assert.match(await page.locator('[data-room-action-form="settings"]').innerText(), /جميع المشاركين المنضمّين/);
-    await page.locator('[data-room-action-form="settings"] [type="submit"]').click();
-    await waitFor(page, () => document.querySelector('.room-tile')?.dataset.controlMode === 'everyone');
-    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('wt:local:rooms'))[0].isPrivate), true, 'private owner room remains visible to its creator');
+    assert.equal(await ownerCard.locator('[data-room-action]').count(), 2, 'ordinary rooms expose edit and delete, not privacy controls');
+    assert.deepEqual(await ownerCard.locator('[data-room-action]').allTextContents(), ['التعديل', 'الحذف']);
+    assert.equal(await page.locator('[name="isPrivate"]').count(), 0, 'private rooms can only be created from a direct conversation');
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('wt:local:rooms'))[0].isPrivate), false);
     await ownerCard.locator('.room-tile__menu-toggle').click();
     await ownerCard.locator('[data-room-action="edit"]').click();
     await page.locator('#editRoomTitle').fill('سهرة الاختبار المعدّلة');
@@ -684,7 +678,7 @@ try {
     });
     await page.click('#leaveBtn');
     assert.equal(await page.locator('#leaveBtn').isDisabled(), true, 'leave disables its button while cleanup is pending');
-    await page.waitForURL('**/index.html');
+    await page.waitForURL('**/rooms.html');
     const leaveTimes = await page.evaluate(() => [
       Number(sessionStorage.getItem('test:leave-start')),
       Number(sessionStorage.getItem('test:leave-delivered')),
@@ -713,7 +707,7 @@ try {
     account: { access_token: 'account-token', refresh_token: 'refresh-token', expires_at: Date.now() + 3600000,
       user: { id: 'lobby-account', name: 'صاحب الحساب', email: 'test@example.com' } }
   });
-  await lobbyAccount.goto(`${base}/index.html?local=1`);
+  await lobbyAccount.goto(`${base}/rooms.html?local=1`);
   await lobbyAccount.click('#createToggle');
   await lobbyAccount.fill('#roomTitle', 'غرفة بدون فيديو');
   await lobbyAccount.click('#createBtn');
@@ -726,7 +720,7 @@ try {
   assert.equal(await lobbyAccount.evaluate(() => WTRoom.session.role), 'owner');
   assert.ok(await lobbyAccount.locator('#playerPlaceholder').isVisible());
   await lobbyAccount.evaluate(() => WTAuth.clearSession());
-  await lobbyAccount.goto(`${base}/index.html?local=1`);
+  await lobbyAccount.goto(`${base}/rooms.html?local=1`);
   await lobbyAccount.click('#createToggle');
   await lobbyAccount.waitForURL('**/auth.html?**');
   assert.equal(await lobbyAccount.locator('#guestForm, #guestName').count(), 0, 'guest sign-in controls are removed');
@@ -734,14 +728,14 @@ try {
   await lobbyAccount.waitForURL('**/auth.html?**');
   assert.equal(await lobbyAccount.locator('#gate, #gateForm, #guestForm').count(), 0, 'room links redirect to account auth instead of a name gate');
   await lobbyAccount.goto(`${base}/discover.html?local=1`);
-  await lobbyAccount.waitForURL('**/index.html?local=1');
+  await lobbyAccount.waitForURL('**/messages.html?local=1');
   assert.equal(await lobbyAccount.locator('#siteCards, #siteViewer').count(), 0);
   await lobbyAccount.context().browser().close();
-  console.log('Browser lobby: swipe actions, privacy/control settings, room editing, account-only creation/entry and public cards passed');
+  console.log('Browser lobby: swipe actions, privacy boundary, room editing, account-only creation/entry and public cards passed');
 
   /* Real HTTP catalogue contract, isolated browser storage: all visitors see created rooms. */
   const publicLobby = await makePage({ viewport: { width: 320, height: 568 }, isMobile: true, hasTouch: true }, { catalogue: true });
-  await publicLobby.goto(`${base}/index.html`);
+  await publicLobby.goto(`${base}/rooms.html`);
   await waitFor(publicLobby, () => document.getElementById('roomsList').getAttribute('aria-busy') === 'false');
   assert.equal(await publicLobby.locator('.room-tile').count(), 0);
   await publicLobby.click('#createToggle');
@@ -760,7 +754,7 @@ try {
   const publicId = await publicLobby.locator('.room-tile').getAttribute('data-room-id');
   assert.equal(await publicLobby.locator('#homeStatus').isVisible(), false, 'shared mode is not mislabeled as local');
   const publicVisitor = await makePage({ viewport: { width: 1280, height: 900 } }, { catalogue: true });
-  await publicVisitor.goto(`${base}/index.html`);
+  await publicVisitor.goto(`${base}/rooms.html`);
   await waitFor(publicVisitor, () => !!document.querySelector('.room-tile'));
   assert.equal(await publicVisitor.locator('.room-tile__title').textContent(), 'غرفة للجميع');
   assert.equal(await publicVisitor.evaluate(id => localStorage.getItem('wt:owner:' + id), publicId), null, 'public card does not transfer owner credentials');
@@ -791,7 +785,7 @@ try {
   const freshPeople = count => Array.from({ length: count }, (_, i) => ({ room_id: 'CLIP01', client_id: 'viewer-' + i, name: 'منضم ' + (i + 1), last_seen: new Date().toISOString() }));
   cataloguePresence = freshPeople(11);
   const previewLobby = await makePage({ viewport: { width: 1280, height: 900 }, reducedMotion: 'no-preference' }, { catalogue: true });
-  await previewLobby.goto(`${base}/index.html`);
+  await previewLobby.goto(`${base}/rooms.html`);
   await waitFor(previewLobby, () => document.querySelector('.room-tile__preview')?.currentTime > 0.3);
   const previewCard = previewLobby.locator('[data-room-id="CLIP01"]');
   assert.equal(await previewCard.locator('.room-tile__avatar').count(), 5);
@@ -967,13 +961,13 @@ try {
   assert.deepEqual(errors, []);
   await first.evaluate(() => WTUtil.store.set('local:rooms', [{ id: 'BRTEST', title: 'سهرة الأصدقاء', videoUrl: '', createdAt: Date.now() }]));
   const attendanceLobby = await makePage({ viewport: { width: 390, height: 844 } }, {}, first.context());
-  await attendanceLobby.goto(`${base}/index.html?local=1`);
+  await attendanceLobby.goto(`${base}/rooms.html?local=1`);
   await waitFor(attendanceLobby, () => document.querySelector('.room-tile__people')?.getAttribute('aria-label') === '2 منضم الآن');
   assert.equal(await attendanceLobby.locator('.room-tile__avatar').count(), 2, 'actual joined tabs, not mocked profiles, appear on the home card');
   await second.bringToFront();
   await second.click('#drawerOpenBtn');
   await second.click('#leaveBtn');
-  await second.waitForURL('**/index.html');
+  await second.waitForURL('**/rooms.html');
   await attendanceLobby.bringToFront();
   await waitFor(attendanceLobby, () => document.querySelector('.room-tile__people')?.getAttribute('aria-label') === '1 منضم الآن');
   assert.equal(await attendanceLobby.locator('.room-tile__avatar').count(), 1, 'leaving removes the live avatar without a reload');

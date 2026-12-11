@@ -11,12 +11,13 @@
   if (global.WTSite) return;
 
   var doc = global.document;
-  var VERSION = '1.0.0';
+  var VERSION = '1.1.0';
   var PREFS_KEY = 'prefs';
   var RECENT_KEY = 'command-recent';
   var MAX_RECENT = 4;
   var PAGES = {
-    index: { title: 'الغرف', file: 'index.html' },
+    index: { title: 'الرسائل', file: 'messages.html' },
+    rooms: { title: 'الغرف', file: 'rooms.html' },
     search: { title: 'البحث', file: 'search.html' },
     room: { title: 'الغرفة', file: 'room.html' },
     profile: { title: 'الملف الشخصي', file: 'profile.html' },
@@ -296,18 +297,18 @@
   function navCommands() {
     var page = currentPage();
     var list = [
-      { id: 'nav-rooms', group: 'التنقّل', title: 'الغرف', sub: 'الصفحة الرئيسية — غرف المشاهدة', icon: 'home', keys: ['G', 'H'], keywords: 'رئيسية lobby rooms', run: function () { go('index.html'); } },
+      { id: 'nav-messages', group: 'التنقّل', title: 'الرسائل', sub: 'الصفحة الرئيسية — محادثاتك مع الأصدقاء', icon: 'chat', keys: ['G', 'H'], keywords: 'رئيسية home inbox محادثة دردشة', run: function () { go('messages.html'); } },
+      { id: 'nav-search', group: 'التنقّل', title: 'البحث', sub: 'اكتشف فيديوهات وأنشئ غرفة مشاهدة', icon: 'search', keys: ['G', 'S'], keywords: 'بحث فيديو إنشاء غرفة', run: function () { go('search.html'); } },
       { id: 'nav-profile', group: 'التنقّل', title: 'ملفي الشخصي', sub: 'بياناتك وذوقك وخصوصيتك', icon: 'user', keys: ['G', 'P'], keywords: 'حساب بروفايل', run: function () { go('profile.html'); } },
       { id: 'nav-friends', group: 'التنقّل', title: 'الأصدقاء', sub: 'ابحث عن رفاق مشاهدة', icon: 'users', keys: ['G', 'F'], keywords: 'صداقة بحث', run: function () { go('friends.html'); } },
-      { id: 'nav-messages', group: 'التنقّل', title: 'الرسائل الخاصة', sub: 'محادثاتك مع الأصدقاء', icon: 'chat', keys: ['G', 'M'], keywords: 'دردشة محادثة', run: function () { go('messages.html'); } },
       { id: 'nav-auth', group: 'التنقّل', title: 'تسجيل الدخول أو إنشاء حساب', sub: 'صفحة الحساب', icon: 'login', keywords: 'دخول تسجيل حساب auth', run: function () { go('auth.html'); } }
     ];
     return list.filter(function (item) {
       if (!page) return true;
-      if (item.id === 'nav-rooms' && page === 'index') return false;
+      if (item.id === 'nav-messages' && (page === 'index' || page === 'messages')) return false;
+      if (item.id === 'nav-search' && page === 'search') return false;
       if (item.id === 'nav-profile' && page === 'profile') return false;
       if (item.id === 'nav-friends' && page === 'friends') return false;
-      if (item.id === 'nav-messages' && page === 'messages') return false;
       if (item.id === 'nav-auth' && page === 'auth') return false;
       return true;
     });
@@ -341,7 +342,7 @@
         }
       });
     }
-    if (page === 'index') {
+    if (page === 'rooms') {
       add('act-new-room', 'إضافة غرفة جديدة', 'افتح نموذج الإنشاء', 'plus', 'createToggle', 'انشاء غرفة جديدة add');
       add('act-refresh-rooms', 'تحديث قائمة الغرف', 'اسحب أحدث الغرف من الخادم', 'sync', 'refreshRooms', 'تحديث تحديثات');
     }
@@ -359,7 +360,7 @@
       add('act-friend-friends', 'قائمة أصدقائي', 'كل الصداقات المقبولة', 'users', 'friend-tab-friends', 'اصدقاء قائمة');
       add('act-friend-blocked', 'المحظورون', 'من أوقفت التعامل معه', 'block', 'friend-tab-blocked', 'حظر محظورون');
     }
-    if (page === 'messages') {
+    if (page === 'index' || page === 'messages') {
       add('act-new-chat', 'محادثة جديدة', 'ابدأ حديثاً مع صديق', 'pencil', 'newChat', 'محادثة جديدة رسالة');
       add('act-chat-invite', 'دعوة إلى غرفة', 'أرسل دعوة مشاهدة في المحادثة', 'film', 'chatInvite', 'دعوة غرفة مشاهدة');
       add('act-messages-search', 'البحث في المحادثات', 'فلترة القائمة المحمّلة', 'search', '#threadQuery', 'بحث محادثات', false, 'focus');
@@ -783,11 +784,11 @@
 
   function leaderNavigate(key) {
     var map = {
-      h: 'index.html', r: 'index.html', p: 'profile.html',
-      f: 'friends.html', m: 'messages.html', a: 'auth.html'
+      h: 'messages.html', r: 'rooms.html', p: 'profile.html',
+      f: 'friends.html', m: 'messages.html', s: 'search.html', a: 'auth.html'
     };
     var href = map[key];
-    if (!href) { toast('صفحة غير معروفة — h الغرف · p ملفي · f الأصدقاء · m الرسائل', 'warn'); return; }
+    if (!href) { toast('صفحة غير معروفة — h الرسائل · r الغرف · s البحث · p ملفي · f الأصدقاء', 'warn'); return; }
     var page = currentPage();
     if (PAGES[page] && PAGES[page].file === href) { toast('أنت في هذه الصفحة الآن', 'info', 1600); return; }
     startProgress();
@@ -851,7 +852,7 @@
       state.leader = true;
       clearTimeout(state.leaderTimer);
       state.leaderTimer = global.setTimeout(function () { state.leader = false; }, 1500);
-      toast('اذهب إلى: h الغرف · p ملفي · f الأصدقاء · m الرسائل', 'info', 1500);
+      toast('اذهب إلى: h الرسائل · r الغرف · s البحث · p ملفي · f الأصدقاء', 'info', 1500);
       return;
     }
     if (state.leader && /^[a-zA-Z]$/.test(key)) {

@@ -128,16 +128,6 @@
     if (node) node.textContent = message || '';
   }
 
-  function settingsForm(room) {
-    const privateChecked = room.isPrivate ? ' checked' : '';
-    const body = '<form class="room-dialog__form" data-room-action-form="settings">' +
-      '<label class="room-dialog__choice"><input type="checkbox" name="isPrivate"' + privateChecked + '><span><strong>غرفة خاصة — رابط الدعوة فقط</strong><small>لن تظهر هذه الغرفة في قائمة الغرف العامة. يستطيع من يملك رابط الدعوة الانضمام.</small></span></label>' +
-      '<p class="room-dialog__hint">التحكم بالمشاهدة متاح لجميع المشاركين المنضمّين إلى الغرفة.</p>' +
-      '<p class="room-dialog__error" data-form-error role="alert"></p>' +
-      '<div class="room-dialog__actions"><button class="btn btn--ghost" type="button" data-dialog-close>إلغاء</button><button class="btn btn--primary" type="submit">حفظ الإعدادات</button></div></form>';
-    showDialog('إعدادات «' + room.title + '»', 'تُحفظ الخيارات على الخادم وتُطبّق على الغرفة نفسها.', body, 'إعدادات الغرفة');
-  }
-
   function editForm(room) {
     const canChangeVideo = room.queueCount === 0;
     const videoHint = canChangeVideo
@@ -179,7 +169,6 @@
     if (['settings', 'edit', 'delete'].includes(action) && !room.isOwner) return;
     const card = el.list.querySelector('[data-room-id="' + CSS.escape(room.id) + '"]');
     state.returnFocus = card && card.querySelector('.room-tile__menu-toggle');
-    if (action === 'settings') { settingsForm(room); return; }
     if (action === 'delete') { deleteForm(room); return; }
     if (action === 'report') { reportForm(room); return; }
     if (action === 'edit') {
@@ -240,13 +229,7 @@
     setFormBusy(form, true, action === 'delete' ? 'جارٍ الحذف…' : action === 'report' ? 'جارٍ الإرسال…' : 'جارٍ الحفظ…');
     errorIn(form, '');
     try {
-      if (action === 'settings') {
-        const data = new FormData(form);
-        await Rooms.update(roomId, { isPrivate: data.has('isPrivate') });
-        closeDialog();
-        await refreshRooms();
-        U.toast('تم حفظ إعدادات الغرفة', 'success', 2200);
-      } else if (action === 'edit') {
+      if (action === 'edit') {
         const data = new FormData(form);
         const title = String(data.get('title') || '').replace(/\s+/g, ' ').trim();
         if (!title) throw new Error('أدخل اسم الغرفة');

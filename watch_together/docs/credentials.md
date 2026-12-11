@@ -95,7 +95,7 @@ node -e "console.log(JSON.parse(Buffer.from(process.argv[1].split('.')[1],'base6
 الترتيب الإلزامي (كلها idempotent إلا 00):
 
 ```
-01-bootstrap.sql → 07-social.sql → 09-calls.sql → 10-dm-realtime.sql → 11-dm-reactions.sql → 12-dm-thread-prefs.sql
+01-bootstrap.sql → 04-room-management.sql → 07-social.sql → 09-calls.sql → 10-dm-realtime.sql → 11-dm-reactions.sql → 12-dm-thread-prefs.sql
 ```
 
 بعدها افحص:

@@ -26,7 +26,7 @@
   const params = new URLSearchParams(location.search);
   const roomId = (params.get('id') || params.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
   const paramVideo = params.get('v') || '';
-  if (!roomId) { location.replace('index.html'); return; }
+  if (!roomId) { location.replace('rooms.html'); return; }
 
   /* ============================== هوية العرض المحلي ==============================
    * ?local=1&demo=1 يفتح الغرفة بهوية محلية للاطلاع على الواجهة والميزات بلا حساب
@@ -58,7 +58,7 @@
   let memberToken = ownerToken || (roomIdentity && roomIdentity.memberToken) || '';
   if (!memberToken) {
     try { memberToken = U.randomToken(32); }
-    catch (e) { location.replace('index.html?secure=required'); return; }
+    catch (e) { location.replace('rooms.html?secure=required'); return; }
   }
   try { sessionStorage.setItem('wt:identity:' + roomId, JSON.stringify({ clientId, memberToken })); } catch (e) { }
 
@@ -3762,7 +3762,7 @@
       try {
         await goodbye(false);
       } finally {
-        location.href = 'index.html';
+        location.href = 'rooms.html';
       }
     });
 

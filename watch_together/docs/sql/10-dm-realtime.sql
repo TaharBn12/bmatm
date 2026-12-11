@@ -62,6 +62,25 @@ create trigger wt_dm_message_realtime
   after insert or update of body, deleted_at, version on public.wt_dm_messages
   for each row execute function wt_social_private.trg_dm_message();
 
+-- Hard-deleted message content is never broadcast; only its id/version invalidates the peer's cache.
+create or replace function wt_social_private.trg_dm_deleted_message() returns trigger
+language plpgsql security definer set search_path = pg_catalog, public as $$
+begin
+  perform wt_social_private.realtime_thread(
+    new.thread_id,'message',jsonb_build_object('thread',new.thread_id,'id',new.message_id,
+      'version',new.version,'deleted',true,'kind','text')
+  );
+  return null;
+exception when others then
+  raise warning 'wt realtime: تعذّر بثّ حذف الرسالة (%)', sqlerrm;
+  return null;
+end $$;
+revoke all on function wt_social_private.trg_dm_deleted_message() from public, anon, authenticated;
+drop trigger if exists wt_dm_deleted_message_realtime on public.wt_dm_deleted_messages;
+create trigger wt_dm_deleted_message_realtime
+  after insert on public.wt_dm_deleted_messages
+  for each row execute function wt_social_private.trg_dm_deleted_message();
+
 -- إشعار الطرف الآخر حين يقرأ (لبناء «قُرئت» فورياً بدل انتظار الاستطلاع)
 create or replace function wt_social_private.trg_dm_read() returns trigger
 language plpgsql security definer set search_path = pg_catalog, public as $$
