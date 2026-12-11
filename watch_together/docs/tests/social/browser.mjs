@@ -14,7 +14,7 @@ const root = fileURLToPath(new URL('../../../',import.meta.url));
 const artifacts = process.env.WT_SOCIAL_ARTIFACTS || path.join(process.env.HOME || '/tmp','.cache/wt-social-browser');
 await fs.mkdir(artifacts,{recursive:true});
 const errors = [], objects = new Map(), requests = [], contexts = [], browsers = [];
-const flags = {missing:false,failPhoto:false,loseSend:false,offline:false,slowSearch:false,stall:false};
+const flags = {missing:false,failPhoto:false,loseSend:false,losePrivateRoom:false,offline:false,slowSearch:false,stall:false};
 const tokens = {'test-token-a':A,'test-token-b':B,'test-token-c':C};
 const sourceConfig = await fs.readFile(path.join(root,'assets/js/config.js'),'utf8');
 const server = http.createServer(async (req,res) => {
@@ -65,6 +65,7 @@ async function pageFor(user,viewport={width:1440,height:1000}) {
         const result=await call(uid,rpc[1],args);
         if(flags.slowSearch && rpc[1]==='wt_social_search' && args.p_query==='مريم') await new Promise(r=>setTimeout(r,850));
         if(flags.loseSend && rpc[1]==='wt_social_send') {flags.loseSend=false;return fulfill(route,{message:'انقطع تأكيد الإرسال للاختبار'},503);}
+        if(flags.losePrivateRoom && rpc[1]==='wt_social_create_private_room') {flags.losePrivateRoom=false;return fulfill(route,{message:'انقطع تأكيد إنشاء الغرفة للاختبار'},503);}
         return fulfill(route,result);
       }
       if(url.pathname.endsWith('/rest/v1/rooms')) return fulfill(route,(await db.query('select room_id,title,created_at from public.rooms order by created_at desc limit 30')).rows);
@@ -111,7 +112,7 @@ try {
   }
   const guest=await pageFor(null,{width:390,height:844});
   const before=requests.length;
-  for(const file of ['profile.html','friends.html','messages.html']) {await guest.goto(base+'/'+file);await wait(guest,()=>document.querySelector('#socialState').textContent.includes('لك مساحة'));assert.equal(await guest.locator('#socialContent').isVisible(),false);assert.match(await guest.locator('#socialState a').first().getAttribute('href'),/auth\.html\?reauth=1&next=/);assertions+=2;}
+  for(const file of ['profile.html','friends.html','messages.html']) {await guest.goto(base+'/'+file);await wait(guest,()=>document.querySelector('#socialState').textContent.includes('هذه مساحتك الخاصة'));assert.equal(await guest.locator('#socialContent').isVisible(),false);assert.match(await guest.locator('#socialState a').first().getAttribute('href'),/auth\.html\?reauth=1&next=/);assertions+=2;}
   assert.equal(requests.length,before);assertions++;
   console.log('✓ Guest privacy gate: all three pages, no social requests');
   const alice=await pageFor(A), bob=await pageFor(B);
@@ -157,6 +158,19 @@ try {
   await alice.click('[data-message="'+first.id+'"] [data-msg-action="delete"]');await alice.click('#confirmYes');await wait(bob,()=>document.querySelector('.dm-quote').textContent.includes('رسالة محذوفة'));assertions++;
   await alice.fill('#chatInput','<img src=x onerror="window.testXSS=1"> نص حرفي');await alice.click('#chatSend');await wait(bob,()=>document.querySelector('#chatMessages').textContent.includes('<img src=x'));assert.equal(await bob.evaluate(()=>window.testXSS),undefined);assert.equal(await bob.locator('#chatMessages img').count(),0);assertions+=2;
   await alice.click('#chatInvite');await alice.click('[data-invite-room="ROOM01"]');await wait(bob,()=>!!document.querySelector('.dm-invite[href="room.html?id=ROOM01"]'));assertions++;
+  await alice.click('#chatCreateRoom');assert.equal(await alice.locator('#createRoomDialog').evaluate(el=>el.open),true);assertions++;
+  await alice.fill('#privateRoomTitle','سهرة خاصة من المحادثة');await alice.fill('#privateRoomVideo','https://media.example/private.mp4');
+  flags.losePrivateRoom=true;await alice.click('#createRoomSubmit');await wait(alice,()=>!document.querySelector('#createRoomError').hidden);
+  const privateJob=await alice.evaluate(key=>JSON.parse(localStorage.getItem(key)),'wt:dm-private-room:'+A+':'+thread);
+  assert.ok(privateJob && /^[A-Z0-9]{4,12}$/.test(privateJob.roomId) && /^[a-f0-9]{48,128}$/.test(privateJob.ownerToken));assertions++;
+  await alice.click('#createRoomSubmit');await wait(alice,()=>!document.querySelector('#createRoomDialog').open && !!document.querySelector('.dm-invite-private'));
+  const privateInvite=await call(A,'wt_social_create_private_room',{p_thread:thread,p_room_id:privateJob.roomId,p_title:privateJob.title,
+    p_video_url:privateJob.videoUrl||null,p_owner_token:privateJob.ownerToken,p_owner_name:'أحمد',p_nonce:privateJob.nonce});
+  assert.equal(privateInvite.message.id,(await sqlMessages(thread)).messages.find(m=>m.room_id===privateJob.roomId).id);
+  assert.equal((await db.query('select count(*)::int n from public.wt_dm_messages where sender_id=$1 and nonce=$2',[A,privateJob.nonce])).rows[0].n,1);
+  assert.equal((await db.query('select user_id from wt_private.room_invites where room_id=$1',[privateJob.roomId])).rows[0].user_id,B);
+  await wait(bob,()=>!!document.querySelector('.dm-invite-private'));
+  assert.match(await bob.locator('.dm-invite-private').innerText(),/غرفة خاصة/);assertions+=4;
   flags.loseSend=true;await alice.fill('#chatInput','إرسال آمن عند انقطاع التأكيد');await alice.click('#chatSend');await wait(alice,()=>!!document.querySelector('[data-pending-action="retry"]'));const pendingNonce=await alice.locator('[data-pending]').getAttribute('data-pending');await alice.click('[data-pending-action="retry"]');await wait(alice,()=>!document.querySelector('[data-pending]'));
   assert.equal((await db.query('select count(*) n from public.wt_dm_messages where nonce=$1',[pendingNonce])).rows[0].n,1);assertions++;
   flags.offline=true;await alice.fill('#chatInput','مسودة إرسال أثناء انقطاع الشبكة');await alice.click('#chatSend');await wait(alice,()=>!!document.querySelector('[data-pending-action="retry"]'));
@@ -209,7 +223,7 @@ try {
   for(let i=0;i<32;i++){const uid=randomUUID();await db.query('insert into auth.users(id) values($1)',[uid]);await call(uid,'wt_social_save_profile',{p_patch:{username:'page_'+i,display_name:'رفيق '+i,discoverable:true}});}
   await go(alice,'friends.html');await wait(alice,()=>document.querySelectorAll('.friend-card').length===30);await alice.click('#friendsMore');await wait(alice,()=>document.querySelectorAll('.friend-card').length===37);
   assert.equal(await alice.locator('.friend-card').evaluateAll(nodes=>new Set(nodes.map(n=>n.dataset.person)).size),37);assertions++;
-  await go(alice,'messages.html?thread='+thread);await alice.click('#socialLogout');await alice.click('#confirmYes');await alice.waitForURL('**/index.html');
+  await go(alice,'messages.html?thread='+thread);await alice.click('#socialLogout');await alice.click('#confirmYes');await alice.waitForURL('**/messages.html');
   assert.equal(await alice.evaluate(()=>localStorage.getItem('wt:session')),null);assert.equal(await alice.evaluate(uid=>Object.keys(localStorage).some(k=>k.startsWith('wt:dm-draft:'+uid+':')),A),false);assertions+=2;
   assert.deepEqual(errors,[]);assertions++;
   console.log(`Social Chromium: ${assertions} assertions passed; actual PostgreSQL RPCs/roles/RLS behind the test gateway. Screenshots: ${artifacts}`);

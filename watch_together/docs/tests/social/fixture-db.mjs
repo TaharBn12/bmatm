@@ -24,9 +24,10 @@ export async function fixtureDatabase(apply = true) {
     insert into auth.users(id,email,raw_user_meta_data) values
     ('${A}','private-a@example.com','{"full_name":"أحمد"}'),('${B}','private-b@example.com','{"full_name":"مريم"}'),('${C}','private-c@example.com','{"full_name":"سليم"}');
   `);
-  // The real room migration is the baseline too: no hand-written replacement schema.
+  // Use the real room schema and management/visibility migration as the social baseline.
   await db.exec(readFileSync(new URL('../../sql/01-bootstrap.sql',import.meta.url),'utf8'));
   await db.exec("insert into public.rooms(room_id,title) values('ROOM01','سهرة أصلية')");
+  await db.exec(readFileSync(new URL('../../sql/04-room-management.sql',import.meta.url),'utf8'));
   const as = async (user, sql, params = []) => db.transaction(async tx => {
     await tx.exec('set local role ' + (user ? 'authenticated' : 'anon'));
     await tx.query("select set_config('request.jwt.claim.sub',$1,true)", [user || '']);

@@ -24,7 +24,7 @@ function t(name, condition, detail) {
 }
 
 /* ==================== 1) كل صفحة تحمل الطبقة ==================== */
-const PAGES = ['index.html', 'room.html', 'auth.html', 'profile.html', 'friends.html', 'messages.html'];
+const PAGES = ['rooms.html', 'search.html', 'room.html', 'auth.html', 'profile.html', 'friends.html', 'messages.html'];
 for (const page of PAGES) {
   const html = read(page);
   t(`${page}: prefs.js مبكر قبل أي CSS`, html.indexOf('assets/js/prefs.js') > 0 &&
@@ -55,6 +55,12 @@ for (const page of PAGES) {
   const missing = [...new Set(links)].filter((href) => !exists(href));
   t(`${page}: كل روابط الصفحات الداخلية موجودة`, missing.length === 0, missing.join(','));
 }
+
+const indexPage = read('index.html');
+t('index.html: يحوّل نقطة الدخول إلى الرسائل ويحافظ على الاستعلام والجزء',
+  /location\.replace\('messages\.html'\s*\+\s*suffix\)/.test(indexPage) && /window\.location\.search\s*\+\s*window\.location\.hash/.test(indexPage), '');
+t('index.html: manifest متاح على نقطة الدخول القديمة', /rel="manifest" href="manifest\.webmanifest"/.test(indexPage), '');
+t('rooms.html: الغرف صفحة مباشرة غير مفهرسة وليست الصفحة الرئيسية', /name="robots" content="noindex,nofollow"/.test(read('rooms.html')) && /<title>الغرف — WatchTogether<\/title>/.test(read('rooms.html')), '');
 
 /* ==================== 2) prefs.js — تطبيق التفضيلات مبكراً ==================== */
 function prefsEnv(stored, reduced) {
@@ -129,7 +135,7 @@ let siteTests = 0;
 try {
   const env = siteEnv();
   const Site = env.WTSite;
-  t('site.js: يُحمَّل ويُنشئ WTSite', !!Site && Site.version === '1.0.0', Site && Site.version);
+  t('site.js: يُحمَّل ويُنشئ WTSite', !!Site && Site.version === '1.1.0', Site && Site.version);
   t('site.js: قرأ تفضيلات المستخدم', Site.prefs().accent === 'azure', Site.prefs().accent);
   t('site.js: واجهة عامة قابلة للاستدعاء', typeof Site.openPalette === 'function' &&
     typeof Site.openSettings === 'function' && typeof Site.openHelp === 'function', '');
@@ -200,6 +206,8 @@ try {
   t('manifest: عربي واتجاه RTL', manifest.lang === 'ar' && manifest.dir === 'rtl', '');
   t('manifest: تشغيل مستقل', manifest.display === 'standalone', manifest.display);
   t('manifest: نطاق وبداية نسبيان', String(manifest.start_url).startsWith('./') && manifest.scope === './', '');
+  t('manifest: يبدأ في الرسائل ويحتفظ باختصار الغرف', manifest.start_url.startsWith('./messages.html') &&
+    manifest.shortcuts.some(shortcut => shortcut.url.startsWith('./rooms.html')), JSON.stringify(manifest.start_url));
   t('manifest: ألوان الواجهة', manifest.background_color === '#080C14' && manifest.theme_color === '#080C14', '');
   t('manifest: أيقونة 192 وأيقونة 512 وقناع', ['192x192', '512x512'].every((size) =>
     manifest.icons.some((icon) => icon.sizes === size && icon.purpose === 'any')) &&
@@ -236,8 +244,8 @@ try {
   const offline = read('offline.html');
   t('offline.html: عربي RTL', /lang="ar"/.test(offline) && /dir="rtl"/.test(offline), '');
   t('offline.html: بلا موارد خارجية', !/(src|href)="https?:/.test(offline), '');
-  t('offline.html: زر إعادة المحاولة والعودة', /offlineRetry/.test(offline) && /href="index\.html"/.test(offline), '');
-  t('offline.html: يعود تلقائياً عند الاتصال', /addEventListener\('online'/.test(offline) && /location\.href = 'index\.html'/.test(offline), '');
+  t('offline.html: زر إعادة المحاولة والعودة', /offlineRetry/.test(offline) && /href="messages\.html"/.test(offline), '');
+  t('offline.html: يعود تلقائياً عند الاتصال', /addEventListener\('online'/.test(offline) && /location\.href = 'messages\.html'/.test(offline), '');
   t('offline.html: يحمل الطبقة المشتركة', /assets\/css\/site\.css/.test(offline), '');
   t('offline.html: لا يُفهرس', /name="robots" content="noindex"/.test(offline), '');
 }

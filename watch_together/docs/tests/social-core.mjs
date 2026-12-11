@@ -108,7 +108,7 @@ authMeta.avatar_path=other+'/'+'b'.repeat(48)+'.webp';
 await Auth.signIn('private@example.com','not-a-real-password');check(Auth.currentUser().avatar_path===null,'foreign avatar metadata is rejected even from Auth');
 Auth.clearSession();
 const destination=source('auth-page').match(/  function destination\(\) \{[\s\S]*?\n  \}/)[0];
-for(const [next,expected] of [['profile.html?edit=privacy','profile.html?edit=privacy'],['/app/messages.html?thread=x','messages.html?thread=x'],['friends.html','friends.html'],['https://evil.example/profile.html','index.html'],['//evil.example/room.html','index.html'],['profile.html.evil','index.html'],['auth.html','index.html'],['../profile.html','index.html'],['javascript:alert(1)','index.html']]) {
+for(const [next,expected] of [['profile.html?edit=privacy','profile.html?edit=privacy'],['/app/messages.html?thread=x','messages.html?thread=x'],['friends.html','friends.html'],['rooms.html?local=1','rooms.html?local=1'],['https://evil.example/profile.html','messages.html'],['//evil.example/room.html','messages.html'],['profile.html.evil','messages.html'],['auth.html','messages.html'],['../profile.html','messages.html'],['javascript:alert(1)','messages.html']]) {
   const sandbox={URL,location:{href:'https://site.example/app/auth.html'},nextUrl:next,roomParam:null};vm.createContext(sandbox);
   assert.equal(vm.runInContext(destination+'; destination()',sandbox),expected);count++;
 }

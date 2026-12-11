@@ -1,7 +1,7 @@
 /* Real PostgreSQL regression coverage for private rooms and account-bound management RPCs. */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { fixtureDatabase, A, B } from './social/fixture-db.mjs';
+import { fixtureDatabase, A, B, C } from './social/fixture-db.mjs';
 
 const { db, as } = await fixtureDatabase(false);
 const migration = readFileSync(new URL('../sql/04-room-management.sql', import.meta.url), 'utf8');
@@ -37,10 +37,15 @@ try {
     p_room_id: roomId, p_title: 'غرفة خاصة', p_video_url: 'https://media.example/start.mp4',
     p_owner_token: ownerToken, p_owner_name: 'أمين'
   });
+  // Seed a legacy private room as the fixture owner; client RPCs may no longer create one here.
+  await db.query('update public.rooms set is_private=true where room_id=$1', [roomId]);
   await rpc(A, 'wt_update_room', {
     p_room_id: roomId, p_owner_token: ownerToken, p_title: null, p_video_url: null,
-    p_is_private: true, p_control_mode: 'owner'
+    p_is_private: null, p_control_mode: 'owner'
   });
+  await denied(() => rpc(A, 'wt_update_room', {
+    p_room_id: roomId, p_owner_token: ownerToken, p_is_private: true
+  }));
   const owned = await rpc(A, 'wt_get_owned_room', { p_room_id: roomId, p_owner_token: ownerToken });
   assert.equal(owned.is_private, true);
   assert.equal(owned.control_mode, 'everyone', 'legacy owner-only settings are migrated away');
@@ -55,20 +60,31 @@ try {
   checks += 2;
   await denied(() => as(null, 'select * from public.room_reports'));
 
-  const joined = await rpc(A, 'wt_join_room', {
+  await db.query('insert into wt_private.room_invites(room_id,user_id,invited_by) values($1,$2,$3)', [roomId, B, A]);
+  const ownerJoined = await rpc(A, 'wt_join_room', {
+    p_room_id: roomId, p_client_id: 'owner-client', p_member_token: ownerToken, p_display_name: 'أمين'
+  });
+  assert.equal(ownerJoined.role, 'owner');
+  checks++;
+  await denied(() => rpc(C, 'wt_join_room', {
+    p_room_id: roomId, p_client_id: 'outsider-client', p_member_token: 'd'.repeat(64), p_display_name: 'زائر'
+  }));
+  const joined = await rpc(B, 'wt_join_room', {
     p_room_id: roomId, p_client_id: 'viewer-client', p_member_token: memberToken, p_display_name: 'مشارك'
   });
   assert.equal(joined.role, 'viewer');
   const secondTabToken = 'c'.repeat(64);
-  const secondJoin = await rpc(A, 'wt_join_room', {
+  const secondJoin = await rpc(B, 'wt_join_room', {
     p_room_id: roomId, p_client_id: 'viewer-second-tab', p_member_token: secondTabToken, p_display_name: 'مشارك'
   });
-  assert.equal(secondJoin.members[0].user_key, secondJoin.members[1].user_key, 'authenticated tabs receive one room-scoped identity key');
+  const viewerTabs = secondJoin.members.filter(member => ['viewer-client', 'viewer-second-tab'].includes(member.client_id));
+  assert.equal(viewerTabs.length, 2);
+  assert.equal(viewerTabs[0].user_key, viewerTabs[1].user_key, 'authenticated tabs receive one room-scoped identity key');
   const snapshot = await rpc(null, 'wt_room_snapshot', {
     p_room_id: roomId, p_client_id: 'viewer-client', p_member_token: memberToken
   });
   assert.equal(snapshot.is_private, true, 'a valid member token can snapshot a private invite room');
-  checks += 2;
+  checks += 4;
   const accepted = await rpc(null, 'wt_apply_room_state', {
     p_room_id: roomId, p_client_id: 'viewer-client', p_member_token: memberToken,
     p_state: { rev: 1, url: 'https://media.example/allowed.mp4', playing: true, pos: 15, authoritative: true }

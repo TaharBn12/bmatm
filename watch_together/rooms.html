@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#080c14">
+
+  <meta name="description" content="صفحة الغرف المباشرة — لا تظهر في التنقل الرئيسي؛ الرئيسية هي الرسائل.">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="color-scheme" content="dark">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="WatchTogether">
+  <meta property="og:locale" content="ar_DZ">
+  <meta property="og:title" content="الغرف — WatchTogether">
+  <meta property="og:description" content="اختر غرفة مشاهدة جماعية متزامنة أو أنشئ واحدة، وشاهد مع أصدقائك في نفس اللحظة مع دردشة مباشرة.">
+  <meta property="og:image" content="assets/icons/icon-512.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="الغرف — WatchTogether">
+  <meta name="twitter:description" content="اختر غرفة مشاهدة جماعية متزامنة أو أنشئ واحدة، وشاهد مع أصدقائك في نفس اللحظة مع دردشة مباشرة.">
+  <meta name="twitter:image" content="assets/icons/icon-512.png">
+  <script src="assets/js/prefs.js?v=1.0.0"></script>
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <title>الغرف — WatchTogether</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='24' fill='%23c5a572'/%3E%3Cpath d='M40 32l28 18-28 18z' fill='%23141006'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&family=Grand+Hotel&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/css/app.css?v=4.1.0">
+  <link rel="stylesheet" href="assets/css/home.css?v=4.3.0">
+  <link rel="stylesheet" href="assets/css/site.css?v=1.0.0">
+</head>
+<body class="home-page">
+  <header class="home-header" aria-label="رأس الصفحة">
+    <div class="home-header__inner">
+      <a class="brand" href="messages.html" aria-label="WatchTogether — الرسائل">
+        <span class="brand__logo"><span class="ic" data-icon="logo" data-size="22"></span></span>
+        <span class="brand__text">
+          <span class="brand__name">WatchTogether</span>
+          <span class="brand__sub">WATCH • TOGETHER</span>
+        </span>
+      </a>
+    </div>
+  </header>
+
+  <main class="home-main">
+    <div class="home-heading">
+      <div class="home-heading__left">
+        <h1>غرف المشاهدة</h1>
+        <span id="roomsCount" class="home-count">0</span>
+      </div>
+      <button class="btn btn--ghost btn--icon-sm" id="refreshRooms" type="button" aria-label="تحديث الغرف" title="تحديث الغرف">
+        <span class="ic" data-icon="sync" data-size="18"></span>
+      </button>
+    </div>
+    <p class="home-sub">اختر غرفة للانضمام، أو أنشئ واحدة جديدة للسهرة</p>
+    <p class="home-status" id="homeStatus" role="status" hidden></p>
+    <div class="room-grid" id="roomsList" aria-label="الغرف" aria-busy="true"></div>
+    <div class="home-empty" id="roomsEmpty" role="status">
+      <span class="ic" data-icon="film" data-size="34"></span>
+      <span id="roomsEmptyText">جارٍ التحميل…</span>
+    </div>
+  </main>
+
+  <nav class="home-bottom-nav" aria-label="التنقل الرئيسي">
+    <a class="home-bottom-nav__link" href="messages.html">
+      <span class="ic" data-icon="chat" data-size="21"></span><span>الرسائل</span>
+    </a>
+    <a class="home-bottom-nav__link" href="search.html">
+      <span class="ic" data-icon="search" data-size="21"></span><span>البحث</span>
+    </a>
+    <a class="home-bottom-nav__link" href="profile.html">
+      <span class="ic" data-icon="user" data-size="21"></span><span>ملفي</span>
+    </a>
+    <a class="home-bottom-nav__link" href="friends.html">
+      <span class="ic" data-icon="users" data-size="21"></span><span>الأصدقاء</span>
+    </a>
+  </nav>
+
+  <section class="create-panel glass" id="creator" role="dialog" aria-labelledby="createHeading" hidden>
+    <h2 id="createHeading">إضافة غرفة</h2>
+    <form id="createForm" autocomplete="off" novalidate>
+      <div>
+        <label class="label" for="roomTitle">اسم الغرفة</label>
+        <input class="input" id="roomTitle" type="text" maxlength="40" required>
+      </div>
+      <div>
+        <label class="label" for="videoUrl">رابط الفيديو <span class="label__opt">(اختياري)</span></label>
+        <input class="input input--ltr" id="videoUrl" type="url" inputmode="url" spellcheck="false" placeholder="https://…">
+      </div>
+      <div id="resolvedHint" class="room-dialog__choice" hidden>
+        <span class="label">الرابط المستخرج من المصدر</span>
+        <a id="resolvedLink" class="input input--ltr" target="_blank" rel="noopener"></a>
+        <button class="btn btn--ghost btn--small" type="button" id="copyResolved">نسخ الرابط</button>
+        <p id="resolvedMeta" class="room-dialog__hint"></p>
+      </div>
+      <div>
+        <label class="label" for="videoQuality">جودة الفيديو <span class="label__opt">(تُطبّق على روابط يوتيوب والرييلز)</span></label>
+        <select class="input" id="videoQuality" name="videoQuality">
+          <option value="360">360p — توفير البيانات</option>
+          <option value="720" selected>720p — متوازن (الموصى به)</option>
+          <option value="1080">1080p — أعلى جودة</option>
+        </select>
+      </div>
+      <div class="room-dialog__choice" style="margin-top:8px">
+        <input type="checkbox" id="importPlaylist" name="importPlaylist">
+        <span><strong>استيراد قائمة التشغيل كاملة</strong><small>إذا كان الرابط قائمة تشغيل يوتيوب، تُضاف جميع فيديوهاتها إلى قائمة انتظار الغرفة.</small></span>
+      </div>
+      <p class="form-error" id="createError" role="alert"></p>
+      <button class="btn btn--primary btn--block" type="submit" id="createBtn">
+        <span class="ic" data-icon="plus" data-size="18"></span> إضافة الغرفة
+      </button>
+    </form>
+  </section>
+
+  <dialog class="room-action-dialog" id="roomActionDialog" aria-labelledby="roomActionTitle">
+    <div id="roomActionContent"></div>
+  </dialog>
+
+  <button class="home-fab" id="createToggle" type="button" aria-label="إضافة غرفة" title="إضافة غرفة" aria-haspopup="dialog" aria-controls="creator" aria-expanded="false">
+    <span id="createToggleIcon"><span class="ic" data-icon="plus" data-size="26"></span></span>
+  </button>
+
+  <script src="assets/js/config.js?v=3.8.0"></script>
+  <script src="assets/js/util.js?v=3.3.0"></script>
+  <script src="assets/js/server-probe.js?v=1.5.0"></script>
+  <script src="assets/js/icons.js?v=3.2.0"></script>
+  <script src="assets/js/auth.js?v=3.2.0"></script>
+  <script src="assets/js/rooms.js?v=3.4.0"></script>
+  <script src="assets/js/resolver.js?v=3.2.0"></script>
+  <script src="assets/js/room-cards.js?v=3.3.0"></script>
+  <script src="assets/js/home.js?v=3.4.0"></script>
+  <script src="assets/js/site.js?v=1.1.0"></script>
+</body>
+</html>

@@ -1,20 +1,24 @@
 /* Real PostgreSQL (PGlite), not mocked SQL: auth roles, RPC authorization and Storage RLS. */
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { fixtureDatabase, migration, A, B, C } from './fixture-db.mjs';
 const { db,as,call } = await fixtureDatabase(false);
+const roomMigration = readFileSync(new URL('../../sql/04-room-management.sql', import.meta.url), 'utf8');
 let checks = 0;
 const denied = async (fn, code = '42501') => {
   await assert.rejects(fn, error => error.code === code, 'expected SQLSTATE ' + code);
   checks++;
 };
 try {
+  await db.exec(roomMigration);
+  checks++;
   await db.exec(migration);
   checks++;
   await denied(() => call(null, 'wt_social_bootstrap'));
   await denied(() => as(A, 'select * from public.wt_dm_messages'));
   await denied(() => as(A, 'select * from wt_social_private.rate_limits'));
   await denied(()=>as(A,"select nextval('public.wt_social_change_seq')"));
-  assert.ok((await db.query("select relrowsecurity from pg_class where relname=any($1::text[])",[['wt_profiles','wt_friendships','wt_blocks','wt_dm_threads','wt_dm_messages','wt_dm_reads','wt_dm_typing']])).rows.every(r=>r.relrowsecurity));checks++;
+  assert.ok((await db.query("select relrowsecurity from pg_class where relname=any($1::text[])",[['wt_profiles','wt_friendships','wt_blocks','wt_dm_threads','wt_dm_messages','wt_dm_deleted_messages','wt_dm_reactions','wt_dm_reads','wt_dm_typing']])).rows.every(r=>r.relrowsecurity));checks++;
   const me = await call(A, 'wt_social_bootstrap');
   assert.equal(me.profile.display_name, 'أحمد');
   assert.equal(me.profile.discoverable, false, 'discovery is opt-in');
@@ -87,23 +91,63 @@ try {
   assert.equal((await call(A, 'wt_social_messages', { p_thread: thread.id })).peer_read_id, null);
   await call(B, 'wt_social_typing', { p_thread: thread.id });
   assert.equal((await call(A, 'wt_social_messages', { p_thread: thread.id })).typing, true);
-  checks += 4;
+  const firstReaction = await call(B, 'wt_social_react', { p_message: one.id, p_emoji: '❤️' });
+  assert.equal(firstReaction.reactions[0].count, 1); assert.equal(firstReaction.reactions[0].mine, true);
+  const secondReaction = await call(A, 'wt_social_react', { p_message: one.id, p_emoji: '❤️' });
+  assert.equal(secondReaction.reactions[0].count, 2); assert.equal(secondReaction.reactions[0].mine, true);
+  const removedReaction = await call(B, 'wt_social_react', { p_message: one.id, p_emoji: '❤️' });
+  assert.equal(removedReaction.reactions[0].count, 1); assert.equal(removedReaction.reactions[0].mine, false);
+  await denied(() => call(C, 'wt_social_react', { p_message: one.id, p_emoji: '👍' }));
+  checks += 8;
   await denied(() => call(B, 'wt_social_edit_message', { p_message: one.id, p_body: 'تغيير رسالة الآخر' }));
   const edited = await call(A, 'wt_social_edit_message', { p_message: one.id, p_body: '<script>نص حرفي</script>' });
   assert.ok(BigInt(edited.version) > BigInt(two.version));
   const edits = await call(B, 'wt_social_messages', { p_thread: thread.id, p_cursor: changes.cursor });
   assert.equal(edits.messages[0].id, one.id);
   assert.equal(edits.messages[0].body, '<script>نص حرفي</script>');
+  const deleteCursor = (await call(B, 'wt_social_messages', { p_thread: thread.id })).cursor;
   const deleted = await call(A, 'wt_social_edit_message', { p_message: one.id, p_delete: true });
   assert.equal(deleted.body, ''); assert.ok(deleted.deleted_at);
+  assert.equal((await db.query('select count(*)::int n from public.wt_dm_messages where id=$1', [one.id])).rows[0].n, 0,
+    'delete removes the message row, not only its body');
+  assert.equal((await db.query('select count(*)::int n from public.wt_dm_deleted_messages where message_id=$1', [one.id])).rows[0].n, 1,
+    'only a content-free tombstone remains for the timeline');
+  assert.equal((await db.query('select count(*)::int n from public.wt_dm_reactions where message_id=$1', [one.id])).rows[0].n, 0,
+    'hard deletion cascades reaction metadata');
+  const deleteChanges = await call(B, 'wt_social_messages', { p_thread: thread.id, p_cursor: deleteCursor });
+  assert.equal(deleteChanges.messages[0].id, one.id); assert.ok(deleteChanges.messages[0].deleted_at,
+    'the change cursor carries the deletion event without the deleted content');
   const quoted = (await call(B, 'wt_social_messages', { p_thread: thread.id })).messages.find(m => m.id === two.id);
   assert.equal(quoted.reply.body, '', 'deleted text is not retained inside quote payloads');
+  assert.ok(quoted.reply.deleted_at, 'a reply still displays a deleted-message placeholder');
+  assert.ok((await call(A, 'wt_social_edit_message', { p_message: one.id, p_delete: true })).deleted_at,
+    'a lost delete confirmation can be retried safely');
   await denied(() => call(A, 'wt_social_edit_message', { p_message: one.id, p_body: 'إحياء النص' }));
-  checks += 5;
+  checks += 10;
   await denied(() => call(A, 'wt_social_send', { p_thread: thread.id, p_body: 'دعوة', p_nonce: 'f'.repeat(48), p_room: 'javascript' }), '22023');
   const invite = await call(A, 'wt_social_send', { p_thread: thread.id, p_body: 'عنوان مزيف', p_nonce: '1'.repeat(48), p_room: 'ROOM01' });
   assert.equal(invite.body, 'سهرة أصلية'); assert.equal(invite.kind, 'room');
-  checks += 2;
+  const privateArgs = { p_thread: thread.id, p_room_id: 'DMROOM1', p_title: 'سهرة خاصة', p_video_url: 'https://media.example/private.mp4',
+    p_owner_token: '9'.repeat(64), p_owner_name: 'أحمد', p_nonce: '3'.repeat(48) };
+  const privateRoom = await call(A, 'wt_social_create_private_room', privateArgs);
+  assert.equal(privateRoom.room.room_id, 'DMROOM1'); assert.equal(privateRoom.room.is_private, true);
+  assert.equal(privateRoom.message.kind, 'room'); assert.equal(privateRoom.message.room_private, true);
+  assert.equal(privateRoom.message.body, 'سهرة خاصة');
+  assert.equal((await call(A, 'wt_social_threads')).threads.find(t => t.id === thread.id).preview.room_id, 'DMROOM1',
+    'private room creation automatically adds its invite preview to the originating conversation');
+  assert.equal((await db.query('select user_id from wt_private.room_invites where room_id=$1', ['DMROOM1'])).rows[0].user_id, B);
+  const retriedPrivateRoom = await call(A, 'wt_social_create_private_room', privateArgs);
+  assert.equal(retriedPrivateRoom.message.id, privateRoom.message.id, 'room+invite retry is idempotent');
+  assert.equal((await db.query("select count(*)::int n from wt_dm_messages where sender_id=$1 and nonce=$2", [A, privateArgs.p_nonce])).rows[0].n, 1);
+  assert.equal((await as(null, "select room_id from public.rooms where room_id='DMROOM1'")).rows.length, 0,
+    'an invite-only room is excluded from the public catalogue');
+  const joinRoom = async (user, client, token) => (await as(user,
+    'select public.wt_join_room($1,$2,$3,$4) as result', ['DMROOM1', client, token, 'مشارك'])).rows[0].result;
+  assert.equal((await joinRoom(A, 'private-owner', privateArgs.p_owner_token)).role, 'owner');
+  assert.equal((await joinRoom(B, 'private-invitee', '8'.repeat(64))).role, 'viewer');
+  await denied(() => joinRoom(C, 'private-outsider', '7'.repeat(64)));
+  await denied(() => joinRoom(null, 'anonymous-outsider', '6'.repeat(64)));
+  checks += 13;
   await call(B,'wt_social_save_profile',{p_patch:{read_receipts:true}});
   assert.ok((await call(A,'wt_social_messages',{p_thread:thread.id})).peer_read_id);checks++;
   const beforeBacklog=(await call(A,'wt_social_messages',{p_thread:thread.id})).cursor;
@@ -116,6 +160,10 @@ try {
   await call(C,'wt_social_friend_action',{p_user:A,p_action:'request'});await call(A,'wt_social_friend_action',{p_user:C,p_action:'accept'});
   const otherThread=await call(A,'wt_social_open_thread',{p_user:C});
   await denied(()=>call(A,'wt_social_send',{p_thread:otherThread.id,p_body:'رد من محادثة أخرى',p_nonce:'f0'.repeat(24),p_reply:two.id}),'22023');
+  const forwardedInvite=await call(A,'wt_social_send',{p_thread:otherThread.id,p_body:'DMROOM1',p_nonce:'f1'.repeat(24),p_room:'DMROOM1'});
+  assert.equal(forwardedInvite.room_private,true,'sharing a private room creates a recipient-bound invite only for a current member');
+  assert.equal((await joinRoom(C,'forwarded-invite','5'.repeat(64))).role,'viewer');
+  checks+=2;
   await call(B,'wt_social_save_profile',{p_patch:{allow_requests:false}});
   await denied(()=>call(C,'wt_social_friend_action',{p_user:B,p_action:'request'}));
   await call(A, 'wt_social_friend_action', { p_user: B, p_action: 'block' });

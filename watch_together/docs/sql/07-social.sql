@@ -1,9 +1,22 @@
 -- WatchTogether 3.0 — profiles, opt-in discovery, friendship, private messages and avatars.
--- Run AFTER 01 (or 02) in Supabase SQL Editor. Additive/idempotent; never drops room data.
+-- Run AFTER 01/02/03 and 04-room-management.sql in Supabase SQL Editor.
+-- 04 supplies the account-bound room invitation schema used by private-room DMs.
+-- Additive/idempotent; never drops room data.
 -- Client writes go through authenticated RPCs. Actor IDs ALWAYS come from auth.uid().
 begin;
 create schema if not exists wt_social_private;
 revoke all on schema wt_social_private from public, anon, authenticated;
+
+do $$
+begin
+  if to_regclass('public.rooms') is null
+     or to_regclass('wt_private.room_invites') is null
+     or to_regprocedure('public.wt_create_room(text,text,text,text,text)') is null
+     or not exists (select 1 from pg_attribute where attrelid=to_regclass('public.rooms')
+                    and attname='is_private' and not attisdropped) then
+    raise exception 'نفّذ 04-room-management.sql بعد مخطط 01/02/03 وقبل 07-social.sql' using errcode='55000';
+  end if;
+end $$;
 
 create table if not exists public.wt_profiles (
   user_id uuid primary key references auth.users(id) on delete cascade,
@@ -65,6 +78,35 @@ create table if not exists public.wt_dm_messages (
 );
 create index if not exists wt_dm_messages_history_idx on public.wt_dm_messages(thread_id, id desc);
 create index if not exists wt_dm_messages_changes_idx on public.wt_dm_messages(thread_id, version);
+-- Keep only non-content deletion metadata for the timeline and change cursor.
+-- A deleted message's body, room id and nonce are not retained in this table.
+create table if not exists public.wt_dm_deleted_messages (
+  thread_id uuid not null references public.wt_dm_threads(id) on delete cascade,
+  message_id bigint not null,
+  sender_id uuid not null references public.wt_profiles(user_id) on delete cascade,
+  version bigint not null unique,
+  created_at timestamptz not null,
+  deleted_at timestamptz not null default clock_timestamp(),
+  primary key(thread_id,message_id)
+);
+create index if not exists wt_dm_deleted_changes_idx on public.wt_dm_deleted_messages(thread_id,version);
+comment on table public.wt_dm_deleted_messages is 'Content-free tombstones: deleted DM bodies and room references are not retained.';
+-- Replies retain the referenced id so a tombstone can render «رسالة محذوفة» after hard deletion.
+alter table public.wt_dm_messages drop constraint if exists wt_dm_messages_reply_id_fkey;
+-- Upgrade old soft-deleted rows into content-free tombstones, then remove those rows entirely.
+insert into public.wt_dm_deleted_messages(thread_id,message_id,sender_id,version,created_at,deleted_at)
+select thread_id,id,sender_id,nextval('public.wt_social_change_seq'),created_at,coalesce(deleted_at,clock_timestamp())
+from public.wt_dm_messages where deleted_at is not null
+on conflict(thread_id,message_id) do nothing;
+delete from public.wt_dm_messages where deleted_at is not null;
+create table if not exists public.wt_dm_reactions (
+  message_id bigint not null references public.wt_dm_messages(id) on delete cascade,
+  user_id uuid not null references public.wt_profiles(user_id) on delete cascade,
+  emoji text not null check (emoji in ('❤️','😂','😮','😢','😡','👍')),
+  created_at timestamptz not null default clock_timestamp(),
+  primary key(message_id,user_id)
+);
+create index if not exists wt_dm_reactions_message_idx on public.wt_dm_reactions(message_id,created_at);
 create table if not exists public.wt_dm_reads (
   thread_id uuid not null references public.wt_dm_threads(id) on delete cascade,
   user_id uuid not null references public.wt_profiles(user_id) on delete cascade,
@@ -82,8 +124,11 @@ create index if not exists wt_social_rate_age_idx on wt_social_private.rate_limi
 
 -- Defense in depth: no direct client table privileges, even for authenticated users.
 -- RPCs below return explicit JSON fields and apply relationship/block checks server-side.
+alter table public.wt_dm_deleted_messages enable row level security;
+alter table public.wt_dm_reactions enable row level security;
 revoke all on public.wt_profiles, public.wt_friendships, public.wt_blocks, public.wt_dm_threads,
-  public.wt_dm_messages, public.wt_dm_reads, public.wt_dm_typing from public, anon, authenticated;
+  public.wt_dm_messages, public.wt_dm_deleted_messages, public.wt_dm_reactions,
+  public.wt_dm_reads, public.wt_dm_typing from public, anon, authenticated;
 revoke all on sequence public.wt_dm_messages_id_seq, public.wt_social_change_seq from public, anon, authenticated;
 alter table public.wt_profiles enable row level security;
 alter table public.wt_friendships enable row level security;
@@ -303,9 +348,28 @@ end $$;
 create or replace function wt_social_private.peer_json(p uuid,u uuid) returns jsonb language sql stable security definer set search_path = pg_catalog, public as $$
  select case when wt_social_private.blocked(p,u) then jsonb_build_object('user_id',p,'display_name','مستخدم غير متاح','username',null,'avatar_path',null,'unavailable',true,'relation','unavailable') else wt_social_private.profile_json(p,u) end $$;
 create or replace function wt_social_private.message_json(m public.wt_dm_messages) returns jsonb language sql stable security definer set search_path = pg_catalog, public as $$
- select jsonb_build_object('id',m.id::text,'version',m.version::text,'thread_id',m.thread_id,'sender_id',m.sender_id,'nonce',m.nonce,'body',m.body,'kind',m.kind,'room_id',m.room_id,
- 'reply_id',m.reply_id::text,'created_at',m.created_at,'updated_at',m.updated_at,'edited_at',m.edited_at,'deleted_at',m.deleted_at,
- 'reply',(select jsonb_build_object('id',r.id::text,'sender_id',r.sender_id,'body',left(r.body,120),'deleted_at',r.deleted_at,'kind',r.kind) from public.wt_dm_messages r where r.id=m.reply_id and r.thread_id=m.thread_id)) $$;
+ select jsonb_build_object(
+   'id',m.id::text,'version',m.version::text,'thread_id',m.thread_id,'sender_id',m.sender_id,
+   'nonce',m.nonce,'body',m.body,'kind',m.kind,'room_id',m.room_id,'room_private',
+   case when m.room_id is null then false else coalesce((select r.is_private from public.rooms r where r.room_id=m.room_id),false) end,
+   'reply_id',m.reply_id::text,'created_at',m.created_at,'updated_at',m.updated_at,'edited_at',m.edited_at,'deleted_at',m.deleted_at,
+   'reply',case when m.reply_id is null then null else coalesce(
+     (select jsonb_build_object('id',r.id::text,'sender_id',r.sender_id,'body',left(r.body,120),'deleted_at',r.deleted_at,'kind',r.kind)
+       from public.wt_dm_messages r where r.id=m.reply_id and r.thread_id=m.thread_id),
+     (select jsonb_build_object('id',d.message_id::text,'sender_id',d.sender_id,'body','','deleted_at',d.deleted_at,'kind','text')
+       from public.wt_dm_deleted_messages d where d.message_id=m.reply_id and d.thread_id=m.thread_id)
+   ) end,
+   'reactions',coalesce((
+     select jsonb_agg(jsonb_build_object('emoji',x.emoji,'count',x.total,'mine',x.mine) order by x.first_at)
+     from (select emoji,count(*) as total,bool_or(user_id=auth.uid()) as mine,min(created_at) as first_at
+           from public.wt_dm_reactions where message_id=m.id group by emoji) x
+   ),'[]'::jsonb)
+ ) $$;
+create or replace function wt_social_private.deleted_message_json(d public.wt_dm_deleted_messages) returns jsonb language sql stable security definer set search_path = pg_catalog, public as $$
+ select jsonb_build_object('id',d.message_id::text,'version',d.version::text,'thread_id',d.thread_id,
+   'sender_id',d.sender_id,'nonce',null,'body','','kind','text','room_id',null,'room_private',false,'reply_id',null,
+   'created_at',d.created_at,'updated_at',d.deleted_at,'edited_at',null,'deleted_at',d.deleted_at,'reply',null,'reactions','[]'::jsonb)
+ $$;
 create or replace function public.wt_social_open_thread(p_user uuid) returns jsonb language plpgsql security definer set search_path = pg_catalog, public as $$
 declare u uuid := wt_social_private.actor(); t uuid;
 begin
@@ -321,14 +385,25 @@ declare u uuid := wt_social_private.actor(); result jsonb; total int;
 begin
  if p_offset<0 or p_offset>5000 then raise exception 'طلب غير صالح' using errcode='22023'; end if;
  select coalesce(jsonb_agg(x.thread order by x.activity desc),'[]'::jsonb),count(*) into result,total from (
- select coalesce(last.created_at,t.created_at) activity,jsonb_build_object('id',t.id,
- 'peer',wt_social_private.peer_json(case when t.user_low=u then t.user_high else t.user_low end,u),
- 'can_send',wt_social_private.friends(t.user_low,t.user_high),'preview',case when last.id is null then null else wt_social_private.message_json(last) end,
- 'updated_at',coalesce(last.created_at,t.created_at),
- 'unread',(select count(*) from public.wt_dm_messages m where m.thread_id=t.id and m.sender_id<>u and m.deleted_at is null and m.id>coalesce(r.last_read_id,0))) thread
- from public.wt_dm_threads t left join lateral(select * from public.wt_dm_messages where thread_id=t.id order by id desc limit 1) last on true
- left join public.wt_dm_reads r on r.thread_id=t.id and r.user_id=u where u in(t.user_low,t.user_high)
- order by activity desc,t.id limit 31 offset p_offset) x;
+   select coalesce(last.activity,t.created_at) activity,jsonb_build_object('id',t.id,
+     'peer',wt_social_private.peer_json(case when t.user_low=u then t.user_high else t.user_low end,u),
+     'can_send',wt_social_private.friends(t.user_low,t.user_high),'preview',last.payload,
+     'updated_at',coalesce(last.activity,t.created_at),
+     'unread',(select count(*) from public.wt_dm_messages m where m.thread_id=t.id and m.sender_id<>u and m.deleted_at is null and m.id>coalesce(r.last_read_id,0))) thread
+   from public.wt_dm_threads t
+   left join lateral (
+     select e.activity,e.payload from (
+       select m.version,greatest(m.created_at,m.updated_at) activity,wt_social_private.message_json(m) payload
+         from public.wt_dm_messages m where m.thread_id=t.id
+       union all
+       select d.version,d.deleted_at activity,wt_social_private.deleted_message_json(d) payload
+         from public.wt_dm_deleted_messages d where d.thread_id=t.id
+     ) e order by e.version desc limit 1
+   ) last on true
+   left join public.wt_dm_reads r on r.thread_id=t.id and r.user_id=u
+   where u in(t.user_low,t.user_high)
+   order by activity desc,t.id limit 31 offset p_offset
+ ) x;
  return jsonb_build_object('threads',coalesce((select jsonb_agg(e.value order by e.ordinality) from jsonb_array_elements(result) with ordinality e(value,ordinality) where e.ordinality<=30),'[]'::jsonb),'has_more',total>30,'counts',wt_social_private.counts(u));
 end $$;
 -- A monotonic change sequence + per-pair write lock avoids clock-skew/commit-order gaps.
@@ -338,24 +413,42 @@ declare u uuid := wt_social_private.actor(); peer uuid; rows jsonb; n int; curso
 begin
  peer := wt_social_private.thread_peer(p_thread,u);
  if p_cursor is not null then
-   select coalesce(jsonb_agg(wt_social_private.message_json(x) order by x.version),'[]'::jsonb),count(*) into rows,n from (
-     select * from public.wt_dm_messages where thread_id=p_thread and version>p_cursor order by version limit 101) x;
+   with events as (
+     select m.id,m.version,wt_social_private.message_json(m) payload from public.wt_dm_messages m where m.thread_id=p_thread
+     union all
+     select d.message_id id,d.version,wt_social_private.deleted_message_json(d) payload from public.wt_dm_deleted_messages d where d.thread_id=p_thread
+   )
+   select coalesce(jsonb_agg(x.payload order by x.version),'[]'::jsonb),count(*) into rows,n
+     from (select * from events where version>p_cursor order by version limit 101) x;
    more := n>100;
    rows := coalesce((select jsonb_agg(e.value order by e.ordinality) from jsonb_array_elements(rows) with ordinality e(value,ordinality) where e.ordinality<=100),'[]'::jsonb);
    if jsonb_array_length(rows)>0 then cursor_value := (rows->-1->>'version')::bigint; end if;
  else
-   select coalesce(max(version),0) into cursor_value from public.wt_dm_messages where thread_id=p_thread;
-   select coalesce(jsonb_agg(wt_social_private.message_json(x) order by x.id),'[]'::jsonb) into rows from (
-     select * from public.wt_dm_messages where thread_id=p_thread and (p_before is null or id<p_before) order by id desc limit 50) x;
+   with events as (
+     select m.id,m.version,wt_social_private.message_json(m) payload from public.wt_dm_messages m where m.thread_id=p_thread
+     union all
+     select d.message_id id,d.version,wt_social_private.deleted_message_json(d) payload from public.wt_dm_deleted_messages d where d.thread_id=p_thread
+   ) select coalesce(max(version),0) into cursor_value from events;
+   with events as (
+     select m.id,m.version,wt_social_private.message_json(m) payload from public.wt_dm_messages m where m.thread_id=p_thread
+     union all
+     select d.message_id id,d.version,wt_social_private.deleted_message_json(d) payload from public.wt_dm_deleted_messages d where d.thread_id=p_thread
+   )
+   select coalesce(jsonb_agg(x.payload order by x.id),'[]'::jsonb) into rows
+     from (select * from events where p_before is null or id<p_before order by id desc limit 50) x;
  end if;
- return jsonb_build_object('messages',rows,'has_more',exists(select 1 from public.wt_dm_messages where thread_id=p_thread and id<coalesce((rows->0->>'id')::bigint,0)),
+ return jsonb_build_object('messages',rows,'has_more',exists(
+   select 1 from (
+     select id from public.wt_dm_messages where thread_id=p_thread
+     union all select message_id id from public.wt_dm_deleted_messages where thread_id=p_thread
+   ) older where older.id<coalesce((rows->0->>'id')::bigint,0)),
  'cursor',cursor_value::text,'has_more_changes',more,
  'peer_read_id',case when wt_social_private.friends(u,peer) and (select read_receipts from public.wt_profiles where user_id=peer) then (select last_read_id::text from public.wt_dm_reads where thread_id=p_thread and user_id=peer) else null end,
  'typing',exists(select 1 from public.wt_dm_typing where thread_id=p_thread and user_id=peer and expires_at>clock_timestamp()) and wt_social_private.friends(u,peer),
  'can_send',wt_social_private.friends(u,peer),'peer',wt_social_private.peer_json(peer,u));
 end $$;
 create or replace function public.wt_social_send(p_thread uuid,p_body text,p_nonce text,p_reply bigint default null,p_room text default null) returns jsonb language plpgsql security definer set search_path = pg_catalog, public as $$
-declare u uuid := wt_social_private.actor(); peer uuid; m public.wt_dm_messages; text_body text := btrim(coalesce(p_body,'')); room_title text;
+declare u uuid := wt_social_private.actor(); peer uuid; m public.wt_dm_messages; text_body text := btrim(coalesce(p_body,'')); room_title text; room_private boolean; room_creator uuid;
 begin
  peer := wt_social_private.thread_peer(p_thread,u);
  perform pg_advisory_xact_lock(hashtextextended(least(u,peer)::text||greatest(u,peer)::text,0));
@@ -369,8 +462,16 @@ begin
  if p_reply is not null and not exists(select 1 from public.wt_dm_messages where id=p_reply and thread_id=p_thread) then raise exception 'رد غير صالح' using errcode='22023'; end if;
  if p_room is not null then
    if p_room !~ '^[A-Z0-9]{4,12}$' then raise exception 'غرفة غير صالحة' using errcode='22023'; end if;
-   select coalesce(nullif(title,''),'غرفة '||room_id) into room_title from public.rooms where room_id=p_room;
+   select coalesce(nullif(title,''),'غرفة '||room_id),is_private,creator_id
+     into room_title,room_private,room_creator from public.rooms where room_id=p_room;
    if room_title is null then raise exception 'الغرفة غير موجودة على هذا الخادم' using errcode='22023'; end if;
+   if room_private then
+     if room_creator is distinct from u and not exists (
+       select 1 from wt_private.room_invites where room_id=p_room and user_id=u
+     ) then raise exception 'لا يمكنك دعوة شخص إلى غرفة خاصة لست عضواً فيها' using errcode='42501'; end if;
+     insert into wt_private.room_invites(room_id,user_id,invited_by) values(p_room,peer,u)
+       on conflict(room_id,user_id) do nothing;
+   end if;
    text_body := left(room_title,120);
  elsif char_length(text_body)<1 or char_length(text_body)>2000 then raise exception 'الرسالة من 1 إلى 2000 حرف' using errcode='22023'; end if;
  perform wt_social_private.consume('dm:'||u::text,80,60);
@@ -379,20 +480,101 @@ begin
  return wt_social_private.message_json(m);
 end $$;
 create or replace function public.wt_social_edit_message(p_message bigint,p_body text default null,p_delete boolean default false) returns jsonb language plpgsql security definer set search_path = pg_catalog, public as $$
-declare u uuid := wt_social_private.actor(); m public.wt_dm_messages; peer uuid;
+declare u uuid := wt_social_private.actor(); m public.wt_dm_messages; d public.wt_dm_deleted_messages; peer uuid;
 begin
  select * into m from public.wt_dm_messages where id=p_message and sender_id=u;
- if m.id is null then raise exception 'لا يمكنك تعديل هذه الرسالة' using errcode='42501'; end if;
+ if not found then
+   if p_delete then
+     select * into d from public.wt_dm_deleted_messages where message_id=p_message and sender_id=u;
+     if found then return wt_social_private.deleted_message_json(d); end if;
+   end if;
+   raise exception 'لا يمكنك تعديل هذه الرسالة' using errcode='42501';
+ end if;
  peer := wt_social_private.thread_peer(m.thread_id,u);
  perform pg_advisory_xact_lock(hashtextextended(least(u,peer)::text||greatest(u,peer)::text,0));
  select * into m from public.wt_dm_messages where id=p_message and sender_id=u for update;
- if not p_delete and (not wt_social_private.friends(u,peer) or m.kind<>'text' or m.deleted_at is not null or char_length(btrim(coalesce(p_body,''))) not between 1 and 2000) then raise exception 'تعذّر تعديل الرسالة' using errcode='42501'; end if;
+ if not found then
+   if p_delete then
+     select * into d from public.wt_dm_deleted_messages where message_id=p_message and sender_id=u;
+     if found then return wt_social_private.deleted_message_json(d); end if;
+   end if;
+   raise exception 'لا يمكنك تعديل هذه الرسالة' using errcode='42501';
+ end if;
+ if not p_delete and (not wt_social_private.friends(u,peer) or m.kind<>'text' or m.deleted_at is not null or char_length(btrim(coalesce(p_body,''))) not between 1 and 2000) then
+   raise exception 'تعذّر تعديل الرسالة' using errcode='42501';
+ end if;
  perform wt_social_private.consume('edit:'||u::text,120,60);
- update public.wt_dm_messages set body=case when p_delete then '' else btrim(p_body) end,
- room_id=case when p_delete then null else room_id end,kind=case when p_delete then 'text' else kind end,
- deleted_at=case when p_delete then coalesce(deleted_at,clock_timestamp()) else deleted_at end,
- edited_at=case when p_delete then edited_at else clock_timestamp() end,updated_at=clock_timestamp(),version=nextval('public.wt_social_change_seq') where id=m.id returning * into m;
+ if p_delete then
+   insert into public.wt_dm_deleted_messages(thread_id,message_id,sender_id,version,created_at,deleted_at)
+     values(m.thread_id,m.id,m.sender_id,nextval('public.wt_social_change_seq'),m.created_at,clock_timestamp())
+     on conflict(thread_id,message_id) do nothing;
+   select * into d from public.wt_dm_deleted_messages where thread_id=m.thread_id and message_id=m.id;
+   delete from public.wt_dm_messages where id=m.id;
+   return wt_social_private.deleted_message_json(d);
+ end if;
+ update public.wt_dm_messages set body=btrim(p_body),edited_at=clock_timestamp(),updated_at=clock_timestamp(),
+   version=nextval('public.wt_social_change_seq') where id=m.id returning * into m;
  return wt_social_private.message_json(m);
+end $$;
+
+-- One reaction per person/message; selecting the active emoji again removes it.
+create or replace function public.wt_social_react(p_message bigint,p_emoji text) returns jsonb language plpgsql security definer set search_path = pg_catalog, public as $$
+declare u uuid := wt_social_private.actor(); m public.wt_dm_messages; peer uuid; current_emoji text;
+begin
+ select * into m from public.wt_dm_messages where id=p_message;
+ if not found or m.deleted_at is not null then raise exception 'الرسالة غير متاحة للتفاعل' using errcode='P0002'; end if;
+ peer := wt_social_private.thread_peer(m.thread_id,u);
+ perform pg_advisory_xact_lock(hashtextextended(least(u,peer)::text||greatest(u,peer)::text,0));
+ if not wt_social_private.friends(u,peer) then raise exception 'التفاعل متاح للأصدقاء فقط' using errcode='42501'; end if;
+ if p_emoji is null or p_emoji not in ('❤️','😂','😮','😢','😡','👍') then raise exception 'رمز التفاعل غير صالح' using errcode='22023'; end if;
+ select * into m from public.wt_dm_messages where id=p_message for update;
+ if not found or m.deleted_at is not null then raise exception 'الرسالة غير متاحة للتفاعل' using errcode='P0002'; end if;
+ perform wt_social_private.consume('react:'||u::text,300,60);
+ select emoji into current_emoji from public.wt_dm_reactions where message_id=m.id and user_id=u;
+ if current_emoji=p_emoji then
+   delete from public.wt_dm_reactions where message_id=m.id and user_id=u;
+ else
+   insert into public.wt_dm_reactions(message_id,user_id,emoji) values(m.id,u,p_emoji)
+     on conflict(message_id,user_id) do update set emoji=excluded.emoji,created_at=clock_timestamp();
+ end if;
+ update public.wt_dm_messages set updated_at=clock_timestamp(),version=nextval('public.wt_social_change_seq')
+   where id=m.id returning * into m;
+ return wt_social_private.message_json(m);
+end $$;
+
+-- Create an invite-only room and its DM preview atomically. A retry with the same id/token/nonce is safe.
+create or replace function public.wt_social_create_private_room(
+  p_thread uuid,p_room_id text,p_title text,p_video_url text,p_owner_token text,p_owner_name text,p_nonce text
+) returns jsonb language plpgsql security definer set search_path = pg_catalog, public as $$
+declare u uuid := wt_social_private.actor(); peer uuid; clean_title text := btrim(coalesce(p_title,''));
+  clean_video text := btrim(coalesce(p_video_url,'')); existing public.wt_dm_messages; room_result jsonb; message_result jsonb;
+begin
+ peer := wt_social_private.thread_peer(p_thread,u);
+ perform pg_advisory_xact_lock(hashtextextended(least(u,peer)::text||greatest(u,peer)::text,0));
+ if not wt_social_private.friends(u,peer) then raise exception 'إنشاء غرفة مشتركة متاح للأصدقاء فقط' using errcode='42501'; end if;
+ if char_length(clean_title) not between 1 and 40 then raise exception 'اسم الغرفة من حرف إلى 40 حرفاً' using errcode='22023'; end if;
+ if length(clean_video)>2048 or (clean_video<>'' and clean_video !~* '^https?://[^[:space:]]+$') then
+   raise exception 'رابط المشاهدة غير صالح' using errcode='22023';
+ end if;
+ if p_nonce is null or p_nonce !~ '^[a-f0-9]{48,128}$' then raise exception 'معرّف إرسال غير صالح' using errcode='22023'; end if;
+ if p_room_id is null or p_room_id !~ '^[A-Z0-9]{4,12}$' then raise exception 'رمز غرفة غير صالح' using errcode='22023'; end if;
+ select * into existing from public.wt_dm_messages where sender_id=u and nonce=p_nonce;
+ if found then
+   if existing.thread_id<>p_thread or existing.kind<>'room' or existing.room_id is distinct from p_room_id then
+     raise exception 'معرّف إرسال مستخدم' using errcode='22023';
+   end if;
+   room_result := public.wt_get_owned_room(p_room_id,p_owner_token);
+   return jsonb_build_object('room',room_result,'message',wt_social_private.message_json(existing));
+ end if;
+ perform wt_social_private.consume('dm_room:'||u::text,10,60);
+ perform public.wt_create_room(p_room_id,clean_title,nullif(clean_video,''),p_owner_token,left(coalesce(nullif(p_owner_name,''),'مضيف'),30));
+ if not exists(select 1 from public.rooms where room_id=p_room_id and creator_id=u) then
+   raise exception 'الغرفة لا تخص حسابك' using errcode='42501';
+ end if;
+ update public.rooms set is_private=true,updated_at=clock_timestamp() where room_id=p_room_id;
+ room_result := public.wt_get_owned_room(p_room_id,p_owner_token);
+ message_result := public.wt_social_send(p_thread,clean_title,p_nonce,null,p_room_id);
+ return jsonb_build_object('room',room_result,'message',message_result);
 end $$;
 create or replace function public.wt_social_mark_read(p_thread uuid,p_message bigint) returns jsonb language plpgsql security definer set search_path = pg_catalog, public as $$
 declare u uuid := wt_social_private.actor(); n bigint;
@@ -461,7 +643,7 @@ begin
    execute format('revoke all on function %s from public, anon, authenticated',f.signature);
  end loop;
  for f in select p.oid::regprocedure signature from pg_proc p join pg_namespace n on n.oid=p.pronamespace
-   where n.nspname='public' and p.proname = any(array['wt_social_bootstrap','wt_social_profile','wt_social_save_profile','wt_social_search','wt_social_friends','wt_social_friend_action','wt_social_open_thread','wt_social_threads','wt_social_messages','wt_social_send','wt_social_edit_message','wt_social_mark_read','wt_social_typing','wt_social_avatar_unused']) loop
+   where n.nspname='public' and p.proname = any(array['wt_social_bootstrap','wt_social_profile','wt_social_save_profile','wt_social_search','wt_social_friends','wt_social_friend_action','wt_social_open_thread','wt_social_threads','wt_social_messages','wt_social_send','wt_social_edit_message','wt_social_react','wt_social_create_private_room','wt_social_mark_read','wt_social_typing','wt_social_avatar_unused']) loop
    execute format('grant execute on function %s to authenticated',f.signature);
  end loop;
 end $$;

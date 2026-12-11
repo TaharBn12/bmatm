@@ -64,11 +64,12 @@ assert.equal((await local.rooms.list()).rooms.find(r => r.id === video.id).video
 
 local.context.WTUtil.randomCode = () => 'MNG123';
 const managed = await local.rooms.create({ title: 'غرفة إدارة' });
-await local.rooms.update(managed.id, { title: 'غرفة معدّلة', isPrivate: true, controlMode: 'everyone' });
+await local.rooms.update(managed.id, { title: 'غرفة معدّلة' });
 const privateManaged = (await local.rooms.list()).rooms.find(room => room.id === managed.id);
 assert.equal(privateManaged.title, 'غرفة معدّلة');
-assert.equal(privateManaged.isPrivate, true, 'private local rooms remain visible to their owner');
+assert.equal(privateManaged.isPrivate, false, 'ordinary room management cannot create private rooms');
 assert.equal(privateManaged.controlMode, 'everyone');
+await assert.rejects(local.rooms.update(managed.id, { isPrivate: true }), /المحادثة الخاصة فقط/);
 local.context.WTUtil.store.set('local:queue:' + managed.id, [{ id: 'q1', url: 'https://media.example/queued.mp4' }]);
 assert.equal((await local.rooms.management(managed.id)).queueCount, 1);
 await assert.rejects(local.rooms.update(managed.id, { videoUrl: 'https://media.example/replacement.mp4' }), /قائمة التشغيل/);
@@ -149,7 +150,7 @@ const managedSupabase = make({
     managementCalls.push({ name, auth, body: options.body ? JSON.parse(options.body) : null });
     if (name === 'wt_room_management') return response(serverRoom);
     if (name === 'wt_update_room') {
-      Object.assign(serverRoom, { title: 'غرفة معدّلة', is_private: false, control_mode: 'owner' });
+      Object.assign(serverRoom, { title: 'غرفة معدّلة' });
       return response(serverRoom);
     }
     if (name === 'wt_report_room') return response({ ok: true });
@@ -164,9 +165,11 @@ managedSupabase.context.WTAuth = {
 const managementDetails = await managedSupabase.rooms.management('SUP123');
 assert.equal(managementDetails.queueCount, 2);
 assert.equal(managementDetails.controlMode, 'everyone');
-await managedSupabase.rooms.update('SUP123', { title: 'غرفة معدّلة', isPrivate: false, controlMode: 'owner' });
+await managedSupabase.rooms.update('SUP123', { title: 'غرفة معدّلة' });
 assert.equal(managementCalls.find(call => call.name === 'wt_update_room').auth, 'Bearer signed-in-jwt');
-assert.equal(managementCalls.find(call => call.name === 'wt_update_room').body.p_is_private, false);
+assert.equal(Object.hasOwn(managementCalls.find(call => call.name === 'wt_update_room').body, 'p_is_private'), false,
+  'owner settings RPC cannot create or alter private rooms');
+await assert.rejects(managedSupabase.rooms.update('SUP123', { isPrivate: false }), /المحادثة الخاصة فقط/);
 await managedSupabase.rooms.report('SUP123', managementUser.id, 'spam', 'تفاصيل');
 assert.equal(managementCalls.find(call => call.name === 'wt_report_room').auth, 'Bearer signed-in-jwt');
 await managedSupabase.rooms.remove('SUP123');
@@ -238,7 +241,7 @@ assert.equal((await noStorage.rooms.list()).mode, 'local', 'blocked storage must
 await assert.rejects(noStorage.rooms.create({ title: 'بلا تخزين' }), /حفظ/);
 checks++;
 
-const html = read('index.html');
+const html = read('rooms.html');
 assert.ok(!/class="(?:hero|features|steps)|site-footer|data-demo|discover\.html|joinForm|hostName/.test(html));
 assert.match(html, /id="creator"[^>]*hidden/);
 assert.match(html, /id="createToggle"[^>]*aria-expanded="false"/);

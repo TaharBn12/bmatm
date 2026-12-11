@@ -77,7 +77,7 @@
       throw new Error('تعذّر الاتصال بالخادم. تحقّق من الشبكة ثم أعد المحاولة.');
     } finally { clearTimeout(timer); if (signal && onAbort) signal.removeEventListener('abort', onAbort); }
   }
-  const METHODS = new Set(['bootstrap','profile','save_profile','search','friends','friend_action','open_thread','threads','messages','send','edit_message','mark_read','typing',
+  const METHODS = new Set(['bootstrap','profile','save_profile','search','friends','friend_action','open_thread','threads','messages','send','edit_message','react','create_private_room','mark_read','typing',
     'calls_pref','call_start','call_answer','call_end','call_state','call_signal_put','call_signal_get','call_incoming',
     'call_current','call_reset']);
   function call(method, args, signal, extra) {

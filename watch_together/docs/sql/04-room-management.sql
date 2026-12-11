@@ -13,6 +13,17 @@ alter table public.rooms alter column control_mode set default 'everyone';
 alter table public.presence add column if not exists user_key text;
 alter table public.room_members add column if not exists user_key text;
 
+-- A private Supabase room is account-bound, not merely hidden from the catalogue.
+-- Invitations are written only by trusted SECURITY DEFINER social RPCs; never expose this table via PostgREST.
+create table if not exists wt_private.room_invites (
+  room_id text not null references public.rooms(room_id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  invited_by uuid not null references auth.users(id) on delete cascade,
+  created_at timestamptz not null default clock_timestamp(),
+  primary key (room_id, user_id)
+);
+revoke all on wt_private.room_invites from public, anon, authenticated;
+
 -- Playback control is no longer configurable: every valid room member can use it.
 update public.rooms set control_mode = 'everyone'
 where control_mode is distinct from 'everyone';
@@ -156,7 +167,7 @@ as $$
   select public.wt_get_owned_room(p_room_id, p_owner_token);
 $$;
 
--- المنشئ وحده يغيّر الاسم والرابط والخصوصية؛ التحكم بالمشاهدة ثابت لكل المشاركين المنضمّين.
+-- يغيّر المنشئ الاسم والرابط فقط. الغرف الخاصة لا تُنشأ إلا عبر RPC المحادثة الاجتماعية.
 create or replace function public.wt_update_room(
   p_room_id text,
   p_owner_token text,
@@ -189,6 +200,9 @@ begin
   if p_title is not null and (length(btrim(p_title)) < 1 or length(p_title) > 40) then
     raise exception 'اسم الغرفة غير صالح' using errcode = '22023';
   end if;
+  if p_is_private is not null then
+    raise exception 'إنشاء الغرفة الخاصة متاح من المحادثة الخاصة فقط' using errcode = '42501';
+  end if;
   if p_control_mode is not null and p_control_mode not in ('owner', 'everyone') then
     raise exception 'إعداد التحكم غير صالح' using errcode = '22023';
   end if;
@@ -206,7 +220,6 @@ begin
       set title = coalesce(p_title, title),
           creator_id = coalesce(creator_id, auth.uid()),
           video_url = nullif(v_video, ''),
-          is_private = coalesce(p_is_private, is_private),
           control_mode = 'everyone',
           state = coalesce(state, '{}'::jsonb) || jsonb_build_object(
             'url', nullif(v_video, ''), 'playing', false, 'pos', 0, 't', floor(extract(epoch from v_now) * 1000)::bigint, 'rev', v_rev
@@ -217,7 +230,6 @@ begin
     update public.rooms
       set title = coalesce(p_title, title),
           creator_id = coalesce(creator_id, auth.uid()),
-          is_private = coalesce(p_is_private, is_private),
           control_mode = 'everyone',
           updated_at = v_now
       where room_id = p_room_id;
@@ -254,6 +266,14 @@ begin
   end if;
 
   select owner_token into v_owner_token from wt_private.room_secrets where room_id = p_room_id;
+  if v_room.is_private and v_owner_token is distinct from p_member_token and
+     (auth.uid() is null or not exists (
+       select 1 from wt_private.room_invites
+       where room_id = p_room_id and user_id = auth.uid()
+     )) then
+    raise exception 'هذه الغرفة خاصة؛ يلزم حساب مدعو للانضمام' using errcode = '42501';
+  end if;
+
   if v_owner_token = p_member_token then
     v_role := 'owner';
   else

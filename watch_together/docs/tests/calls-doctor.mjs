@@ -58,6 +58,7 @@ async function database() {
       ('${B}', 'b@example.com', '{"full_name":"مريم"}');
   `);
   await db.exec(SQL('01-bootstrap.sql'));
+  await db.exec(SQL('04-room-management.sql'));
   await db.exec(SQL('07-social.sql'));
   return db;
 }

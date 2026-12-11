@@ -73,7 +73,7 @@
     </p>
     <div class="offline-actions">
       <button class="offline-btn offline-btn--primary" type="button" id="offlineRetry">إعادة المحاولة</button>
-      <a class="offline-btn" href="index.html">العودة إلى الغرف</a>
+      <a class="offline-btn" href="messages.html">العودة إلى الرسائل</a>
     </div>
     <p class="offline-foot">لا تُحفظ بيانات الدخول أو الرسائل داخل هذه الصفحة. تتوفّر بعض الصفحات من الكاش فقط.</p>
   </main>
@@ -85,13 +85,13 @@
       function render(online) {
         status.classList.toggle('is-back', online);
         text.textContent = online ? 'عاد الاتصال — يمكنك المتابعة الآن' : 'لا يوجد اتصال بالإنترنت';
-        if (online) setTimeout(function () { location.href = 'index.html'; }, 1400);
+        if (online) setTimeout(function () { location.href = 'messages.html'; }, 1400);
       }
       render(navigator.onLine);
       window.addEventListener('online', function () { render(true); });
       window.addEventListener('offline', function () { render(false); });
       document.getElementById('offlineRetry').addEventListener('click', function () {
-        if (navigator.onLine) location.href = 'index.html';
+        if (navigator.onLine) location.href = 'messages.html';
         else location.reload();
       });
     })();

@@ -405,11 +405,10 @@ public final class RoomStore implements WebSocketServer.Listener {
                         || uri.getHost() == null || uri.getUserInfo() != null) throw new IllegalArgumentException();
             } catch (IllegalArgumentException error) { throw new IllegalArgumentException("رابط المشاهدة غير صالح"); }
         }
-        if (rawPrivate != null && !(rawPrivate instanceof Boolean)) throw new IllegalArgumentException("إعداد الخصوصية غير صالح");
+        if (rawPrivate != null) throw new SecurityException("إنشاء الغرفة الخاصة متاح من المحادثة الخاصة فقط");
         if (controlMode != null && !"owner".equals(controlMode) && !"everyone".equals(controlMode)) throw new IllegalArgumentException("إعداد التحكم غير صالح");
         synchronized (r) {
             if (rawTitle != null) r.title = title;
-            if (rawPrivate != null) r.isPrivate = (Boolean) rawPrivate;
             r.controlMode = "everyone"; // legacy request fields cannot restore owner-only playback.
             if (rawVideo != null) {
                 synchronized (r.queue) {

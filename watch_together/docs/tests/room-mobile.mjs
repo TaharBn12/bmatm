@@ -25,6 +25,7 @@ const css = fs.readFileSync(path.join(base, 'assets/css/app.css'), 'utf8');
 const roomJs = fs.readFileSync(path.join(base, 'assets/js/room.js'), 'utf8');
 const roomHtml = fs.readFileSync(path.join(base, 'room.html'), 'utf8');
 const indexHtml = fs.readFileSync(path.join(base, 'index.html'), 'utf8');
+const roomsHtml = fs.readFileSync(path.join(base, 'rooms.html'), 'utf8');
 const authHtml = fs.readFileSync(path.join(base, 'auth.html'), 'utf8');
 
 /* =========================================================
@@ -616,7 +617,7 @@ for (const v of VIEWPORTS) {
   t('كل عنصر بارتفاع 100vh ينتهي إلى 100dvh (شريط Safari المتغيّر)', missingDvh.length === 0, missingDvh.join(','));
 
   /* صفحة الهاتف: وسائط العرض */
-  for (const [name, html] of [['room.html', roomHtml], ['index.html', indexHtml], ['auth.html', authHtml]]) {
+  for (const [name, html] of [['room.html', roomHtml], ['rooms.html', roomsHtml], ['index.html', indexHtml], ['auth.html', authHtml]]) {
     t(`${name}: وسيط viewport يدعم النتوء (viewport-fit=cover)`,
       /name="viewport"[^>]*width=device-width[^>]*viewport-fit=cover/.test(html));
     t(`${name}: مقياس 1 ولا يُمنع التكبير (بلا user-scalable=no)`, !/user-scalable\s*=\s*no/.test(html));

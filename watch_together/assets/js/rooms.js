@@ -379,7 +379,7 @@
         payload.videoUrl = url.href;
       } else payload.videoUrl = '';
     }
-    if (Object.prototype.hasOwnProperty.call(changes, 'isPrivate')) payload.isPrivate = !!changes.isPrivate;
+    if (Object.prototype.hasOwnProperty.call(changes, 'isPrivate')) throw new Error('إنشاء الغرفة الخاصة متاح من المحادثة الخاصة فقط');
     const target = await backend();
     if (target.mode === 'java') {
       await request(target.url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
@@ -391,7 +391,6 @@
           p_room_id: id, p_owner_token: token,
           p_title: Object.prototype.hasOwnProperty.call(payload, 'title') ? payload.title : null,
           p_video_url: Object.prototype.hasOwnProperty.call(payload, 'videoUrl') ? payload.videoUrl : null,
-          p_is_private: Object.prototype.hasOwnProperty.call(payload, 'isPrivate') ? payload.isPrivate : null,
           p_control_mode: Object.prototype.hasOwnProperty.call(payload, 'controlMode') ? payload.controlMode : null
         })
       });
@@ -405,8 +404,7 @@
       if (index < 0) throw new Error('الغرفة غير موجودة');
       Object.assign(rooms[index], {
         ...(Object.prototype.hasOwnProperty.call(payload, 'title') ? { title: payload.title } : {}),
-        ...(Object.prototype.hasOwnProperty.call(payload, 'videoUrl') ? { videoUrl: payload.videoUrl } : {}),
-        ...(Object.prototype.hasOwnProperty.call(payload, 'isPrivate') ? { isPrivate: payload.isPrivate } : {})
+        ...(Object.prototype.hasOwnProperty.call(payload, 'videoUrl') ? { videoUrl: payload.videoUrl } : {})
       });
       write(LOCAL_KEY, rooms);
       if (Object.prototype.hasOwnProperty.call(payload, 'videoUrl')) {

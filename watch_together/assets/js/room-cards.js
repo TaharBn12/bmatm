@@ -239,7 +239,7 @@
     }
     function schedule() { if (!disposed && !frame) frame = requestAnimationFrame(reconcile); }
     const actionLabels = {
-      settings: ['الإعدادات', 'sliders'], edit: ['التعديل', 'pencil'],
+      edit: ['التعديل', 'pencil'],
       delete: ['الحذف', 'trash'], report: ['الإبلاغ عن محتوى الغرفة', 'alert']
     };
     function closeMenu(item) {
@@ -262,7 +262,7 @@
     function renderActions(item, room) {
       const signedIn = typeof options.isAuthenticated === 'function' ? !!options.isAuthenticated() : true;
       const owner = !!room.isOwner && signedIn;
-      const actions = owner ? ['settings', 'edit', 'delete'] : ['report'];
+      const actions = owner ? ['edit', 'delete'] : ['report'];
       item.menu.innerHTML = actions.map(action => {
         const [label, icon] = actionLabels[action];
         return '<button class="room-tile__action room-tile__action--' + action + '" type="button" role="menuitem" data-room-action="' + action + '"><span class="ic" data-icon="' + icon + '" data-size="17"></span><span>' + label + '</span></button>';
