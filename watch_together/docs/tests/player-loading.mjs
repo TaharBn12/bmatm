@@ -30,10 +30,32 @@ try {
   checks++;
 
   let nativeVideoFullscreenCalls = 0;
-  e.player._video.webkitEnterFullscreen = () => { nativeVideoFullscreenCalls++; };
+  const nativeVideo = e.player._video;
+  nativeVideo.controls = false; // The room deliberately hides inline browser controls.
+  let nativeControlsAtEntry = false;
+  nativeVideo.webkitEnterFullscreen = () => {
+    nativeVideoFullscreenCalls++;
+    nativeControlsAtEntry = nativeVideo.controls;
+    nativeVideo.dispatch('webkitbeginfullscreen');
+  };
   assert.equal(await e.player.enterNativeFullscreen(), true,
     'native HTML video fullscreen API is used when available');
   assert.equal(nativeVideoFullscreenCalls, 1);
+  assert.equal(nativeControlsAtEntry, true, 'iOS native controls are enabled before entering video fullscreen');
+  assert.equal(nativeVideo.controls, true, 'native controls stay visible while the iPhone player is active');
+  nativeVideo.dispatch('webkitendfullscreen');
+  assert.equal(nativeVideo.controls, false, 'custom room controls are restored after leaving native fullscreen');
+  assert.equal(e.player._nativeFullscreenVideo, null, 'native fullscreen state is cleared on exit');
+  checks++;
+
+  const nativeFailure = make();
+  const nativeFailureLoad = nativeFailure.player.load(file('native-failure'), { controls: false });
+  nativeFailure.player._video.dispatch('loadedmetadata');
+  await nativeFailureLoad;
+  nativeFailure.player._video.webkitEnterFullscreen = () => { throw new Error('fullscreen denied'); };
+  assert.equal(await nativeFailure.player.enterNativeFullscreen(), false,
+    'a synchronously rejected native fullscreen request reports failure so the room can use its fallback');
+  assert.equal(nativeFailure.player._video.controls, false, 'failed native entry restores the room control mode');
   checks++;
 
   const timeout = make();

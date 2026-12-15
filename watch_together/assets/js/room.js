@@ -774,7 +774,7 @@
     }
     if (el.player) el.player.classList.toggle('player--view-only', locked);
     updateProgressUI();
-    if (player && player._video) player._video.controls = false;
+    if (player && player._video && player._nativeFullscreenVideo !== player._video) player._video.controls = false;
     if (el.room) el.room.classList.toggle('room--viewer', locked);
     renderMembers();
   }

@@ -59,6 +59,8 @@
     this._loadVersion = 0;
     this._pendingLoad = null;
     this._cancelLoad = null;
+    this._nativeFullscreenVideo = null;
+    this._nativeFullscreenCleanup = null;
   }
 
   UnifiedPlayer.prototype.isReady = function () { return this.state === S.READY; };
@@ -108,6 +110,7 @@
     this._loadVersion++;
     if (this._cancelLoad) this._cancelLoad();
     this._pendingLoad = null;
+    if (this._nativeFullscreenCleanup) this._nativeFullscreenCleanup();
     const video = this._video;
     this._video = null;          /* تجاهل أحداث pause/error المتأخرة للمصدر السابق */
     try { this._hls && this._hls.destroy(); } catch (e) { }
@@ -341,6 +344,61 @@
    * تعاد null عند غياب API كي تختار الغرفة ملء الشاشة المعتاد كحل بديل.
    */
   UnifiedPlayer.prototype.enterNativeFullscreen = function () {
+    if (this._video && typeof this._video.webkitEnterFullscreen === 'function') {
+      const video = this._video;
+      const previousControls = video.controls;
+      return new Promise((resolve) => {
+        let settled = false;
+        let timer = null;
+        const restore = () => {
+          if (timer !== null) clearTimeout(timer);
+          timer = null;
+          video.removeEventListener('webkitbeginfullscreen', onBegin);
+          video.removeEventListener('webkitendfullscreen', onEnd);
+          video.controls = previousControls;
+          if (this._nativeFullscreenVideo === video) this._nativeFullscreenVideo = null;
+          if (this._nativeFullscreenCleanup === restore) this._nativeFullscreenCleanup = null;
+        };
+        const finish = (entered) => {
+          if (settled) return;
+          settled = true;
+          if (!entered) restore();
+          resolve(!!entered);
+        };
+        const onBegin = () => {
+          if (settled) return;
+          settled = true;
+          if (timer !== null) clearTimeout(timer);
+          timer = null;
+          video.removeEventListener('webkitbeginfullscreen', onBegin);
+          resolve(true);
+        };
+        const onEnd = () => restore();
+
+        /* iOS can omit its native playback UI when the page hides video controls. */
+        video.controls = true;
+        this._nativeFullscreenVideo = video;
+        this._nativeFullscreenCleanup = restore;
+        video.addEventListener('webkitbeginfullscreen', onBegin, { once: true });
+        video.addEventListener('webkitendfullscreen', onEnd, { once: true });
+        try {
+          const result = video.webkitEnterFullscreen();
+          if (result && typeof result.then === 'function') {
+            result.then(() => {
+              if (video.webkitDisplayingFullscreen) onBegin();
+            }, () => finish(false));
+          }
+          if (!settled) {
+            timer = setTimeout(() => {
+              finish(video.webkitDisplayingFullscreen === true);
+            }, 1200);
+          }
+        } catch (error) {
+          finish(false);
+        }
+      });
+    }
+
     let target = null;
     let request = null;
     if (this.kind === 'youtube') {
@@ -348,7 +406,7 @@
       request = target && (target.requestFullscreen || target.webkitRequestFullscreen);
     } else if (this._video) {
       target = this._video;
-      request = target.webkitEnterFullscreen || target.requestFullscreen || target.webkitRequestFullscreen;
+      request = target.requestFullscreen || target.webkitRequestFullscreen;
     }
     if (!target || typeof request !== 'function') return null;
     try {

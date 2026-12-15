@@ -85,6 +85,23 @@ try {
   await wait(15);
   check(iosNativeRequests === 1 && !stage.classList.contains('is-app-fullscreen') && !documentStub.fullscreenElement,
     'iPhone requests the native video player before the room fullscreen fallback');
+
+  stage.requestFullscreen = (options) => {
+    requestCount++;
+    requestOptions = options;
+    documentStub.fullscreenElement = stage;
+    documentStub.dispatch('fullscreenchange', {});
+    return Promise.resolve();
+  };
+  player.enterNativeFullscreen = () => { iosNativeRequests++; return Promise.resolve(false); };
+  button.click();
+  await wait(15);
+  check(iosNativeRequests === 2 && documentStub.fullscreenElement === stage,
+    'a rejected iPhone native-player request falls back to room fullscreen');
+  button.click();
+  await wait(15);
+  check(!documentStub.fullscreenElement, 'the iPhone fullscreen fallback can be exited normally');
+
   player.isReady = previousIsReady;
   player.enterNativeFullscreen = previousNativeRequest;
   env.sandbox.navigator.userAgent = 'node';
