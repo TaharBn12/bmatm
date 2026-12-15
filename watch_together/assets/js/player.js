@@ -312,7 +312,7 @@
     v.addEventListener('pause', () => { if (!v.ended) fire('onStateChange', { playing: false }); });
     v.addEventListener('ended', () => fire('onStateChange', { playing: false, ended: true }));
     v.addEventListener('waiting', () => fire('onEvent', { type: 'buffering', source: 'player' }));
-    v.addEventListener('stalled', () => fire('onEvent', { type: 'buffering', source: 'player' }));
+    v.addEventListener('stalled', () => fire('onEvent', { type: 'stalled', source: 'player' }));
     v.addEventListener('seeked', () => fire('onEvent', { type: 'seeked', source: 'player' }));
     v.addEventListener('timeupdate', () => fire('onTime', { t: v.currentTime }));
   };

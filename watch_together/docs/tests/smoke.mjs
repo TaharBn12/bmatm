@@ -226,6 +226,7 @@ const run = async () => {
   t('persistMs = 5000', envC.WT_CONFIG.sync.persistMs === 5000);
   t('driftTolerance حساسة', envC.WT_CONFIG.sync.driftTolerance <= 1.2);
   t('hardDrift منخفض', envC.WT_CONFIG.sync.hardDrift <= 3);
+  t('مهلة القفزات تمنع تكرارها', envC.WT_CONFIG.sync.hardSeekCooldownMs >= 8000);
   t('lateJoinCatchup مفعّل', envC.WT_CONFIG.sync.lateJoinCatchup === true);
   t('تفاعلات الإيموجي معرّفة', Array.isArray(envC.WT_CONFIG.chat.reactions) && envC.WT_CONFIG.chat.reactions.length >= 5);
 
