@@ -2955,6 +2955,12 @@ body.app-fullscreen-active { overflow: hidden; }
 .room-body .player.is-playing .vcenter { opacity: .72; }
 .room-body .player.is-playing .vcenter:hover,
 .room-body .player.is-playing .vcenter:focus-visible { opacity: 1; }
+.room-body .player.is-ui-hidden .vcenter {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity .18s, visibility 0s linear .18s;
+}
 .room-body .player.is-youtube-ended::after {
   content: "انتهى الفيديو";
   position: absolute; inset: 0; z-index: 7;
@@ -3009,5 +3015,6 @@ body.app-fullscreen-active { overflow: hidden; }
   .room-body .player .vcenter { width: 64px; height: 64px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .room-body .player .vcenter { transition: none; }
+  .room-body .player .vcenter,
+  .room-body .player.is-ui-hidden .vcenter { transition: none; }
 }

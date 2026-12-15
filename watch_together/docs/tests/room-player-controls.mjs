@@ -2,8 +2,50 @@
 import assert from 'node:assert/strict';
 import { createRoomEnv, wait } from './harness.mjs';
 
+function createFakeClock(target) {
+  const nativeSetTimeout = target.setTimeout;
+  const nativeClearTimeout = target.clearTimeout;
+  const timers = new Map();
+  let now = 0;
+  let sequence = 0;
+  target.setTimeout = (callback, delay = 0, ...args) => {
+    const id = { testTimer: ++sequence };
+    timers.set(id, { at: now + Math.max(0, Number(delay) || 0), callback: () => callback(...args) });
+    return id;
+  };
+  target.clearTimeout = id => {
+    if (!timers.delete(id)) nativeClearTimeout(id);
+  };
+  return {
+    advanceBy(ms) {
+      const end = now + ms;
+      while (true) {
+        let nextId = null;
+        let nextTimer = null;
+        for (const [id, timer] of timers) {
+          if (timer.at <= end && (!nextTimer || timer.at < nextTimer.at)) {
+            nextId = id;
+            nextTimer = timer;
+          }
+        }
+        if (!nextTimer) break;
+        timers.delete(nextId);
+        now = nextTimer.at;
+        nextTimer.callback();
+      }
+      now = end;
+    },
+    restore() {
+      timers.clear();
+      target.setTimeout = nativeSetTimeout;
+      target.clearTimeout = nativeClearTimeout;
+    }
+  };
+}
+
 const videoUrl = 'https://media.example/controls.mp4';
 const env = createRoomEnv({ search: '?id=ROOMCTL&host=1&v=' + encodeURIComponent(videoUrl) });
+let fakeClock = null;
 try {
   env.sandbox.WT_CONFIG.javaServer.enabled = false;
   env.sandbox.WT_CONFIG.supabase.ready = false;
@@ -54,13 +96,38 @@ try {
   bar.dispatch('keydown', { key: 'End' });
   assert.equal(room.player.getCurrentTime(), 100, 'End seeks to the end');
 
+  fakeClock = createFakeClock(env.sandbox);
+  const playerElement = byId.get('player');
+  const video = room.player._video;
   button.click();
   assert.equal(room.player.isPlaying(), true, 'central button starts playback');
   assert.equal(button.getAttribute('aria-pressed'), 'true', 'central button updates its pressed state');
   assert.equal(button.getAttribute('aria-label'), 'إيقاف الفيديو');
+  assert.equal(playerElement.classList.contains('is-ui-hidden'), false, 'the custom action remains visible as playback starts');
+  fakeClock.advanceBy(2999);
+  assert.equal(playerElement.classList.contains('is-ui-hidden'), false, 'the custom action stays visible for the full three-second grace period');
+  fakeClock.advanceBy(1);
+  assert.equal(playerElement.classList.contains('is-ui-hidden'), true, 'the custom action hides after three seconds of playback');
+
   byId.get('clickLayer').click();
   assert.equal(room.player.isPlaying(), false, 'the site-owned video surface toggles playback without exposing iframe UI');
   assert.equal(button.getAttribute('aria-pressed'), 'false');
+  assert.equal(playerElement.classList.contains('is-ui-hidden'), false, 'pressing the video surface reveals the custom action again');
+
+  button.click();
+  assert.equal(room.player.isPlaying(), true, 'the central button resumes playback');
+  video.dispatch('stalled');
+  assert.equal(playerElement.classList.contains('is-ui-hidden'), false, 'a stalled network request reveals the control');
+  video.dispatch('playing');
+  fakeClock.advanceBy(3000);
+  assert.equal(playerElement.classList.contains('is-ui-hidden'), true, 'the control hides again after playback recovers');
+  video.dispatch('waiting');
+  assert.equal(playerElement.classList.contains('is-ui-hidden'), false, 'buffering reveals the control and cancels its hide timer');
+  video.dispatch('playing');
+  fakeClock.advanceBy(3000);
+  assert.equal(playerElement.classList.contains('is-ui-hidden'), true, 'recovered playback starts a fresh three-second timer');
+  video.pause();
+  assert.equal(playerElement.classList.contains('is-ui-hidden'), false, 'an automatic media pause reveals the control immediately');
 
   room.player._fire('onStateChange', { playing: false, ended: true });
   assert.equal(byId.get('player').classList.contains('is-youtube-ended'), false,
@@ -75,5 +142,6 @@ try {
 
   console.log('Room player controls: custom center button, pointer/keyboard seek, shared state, and YouTube end-screen mask passed');
 } finally {
+  if (fakeClock) fakeClock.restore();
   env.dispose();
 }

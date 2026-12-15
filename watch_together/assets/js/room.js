@@ -220,6 +220,7 @@
       updatePlayIcon();
     },
     onStateChange: (d) => {
+      if (d && d.playing === false) showVideoUI();
       if (el.player && player.kind === 'youtube') {
         if (d.ended) el.player.classList.add('is-youtube-ended');
         else if (d.playing === true) el.player.classList.remove('is-youtube-ended');
@@ -244,6 +245,11 @@
       pokeVideoUI();
     },
     onEvent: (d) => {
+      if (d && (d.type === 'buffering' || d.type === 'stalled' || d.type === 'paused' || d.type === 'ended' || d.type === 'error')) {
+        showVideoUI();
+      } else if (d && d.type === 'playing') {
+        pokeVideoUI();
+      }
       if (d.type === 'error') U.toast(d.message || 'حدث خطأ في المشغّل', 'error');
       if (d.type === 'autoplay-blocked') showAutoplayPrompt();
       if (d.type === 'retry' && session.videoParsed) {
@@ -1105,6 +1111,7 @@
       updateSyncBadge();
     } catch (err) {
       if (version !== videoLoadVersion || (err && err.code === 'load-cancelled')) return;
+      showVideoUI();
       updatePlayIcon();
     }
   }
@@ -4077,6 +4084,8 @@
   }
 
   /* ============================== واجهة المشغّل المخصصة ============================== */
+  const PLAYER_UI_HIDE_DELAY_MS = 3000;
+  let playerUiHideTimer = null;
   let progressDragging = false;
   let progressPointerId = null;
   let progressPreview = null;
@@ -4217,9 +4226,26 @@
   }
 
   /* طبقة التحكم تابعة للموقع؛ لا نعتمد على عناصر يوتيوب الأصلية. */
+  function clearPlayerUiHideTimer() {
+    if (playerUiHideTimer === null) return;
+    clearTimeout(playerUiHideTimer);
+    playerUiHideTimer = null;
+  }
+
+  function showVideoUI() {
+    clearPlayerUiHideTimer();
+    if (el.player) el.player.classList.remove('is-ui-hidden');
+  }
+
   function pokeVideoUI() {
-    if (!el.player) return;
-    el.player.classList.remove('is-ui-hidden');
+    showVideoUI();
+    if (!el.player || !st.playing || !player.isReady() || !player.isPlaying()) return;
+    playerUiHideTimer = setTimeout(() => {
+      playerUiHideTimer = null;
+      if (st.playing && player.isReady() && player.isPlaying()) {
+        el.player.classList.add('is-ui-hidden');
+      }
+    }, PLAYER_UI_HIDE_DELAY_MS);
   }
 
   function updatePlayIcon() {
@@ -4227,7 +4253,7 @@
     const playing = !!st.playing;
     if (el.player) {
       el.player.classList.toggle('is-playing', playing);
-      if (!playing) el.player.classList.remove('is-ui-hidden');
+      if (!playing) showVideoUI();
     }
     if (el.playPause) {
       const label = playing ? 'إيقاف الفيديو' : 'تشغيل الفيديو';
