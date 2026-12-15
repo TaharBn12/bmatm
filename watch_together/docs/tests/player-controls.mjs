@@ -46,6 +46,11 @@ assert.match(js, /if \(el\.clickLayer\)\s*\{[\s\S]*?el\.clickLayer\.addEventList
 assert.match(js, /const PLAYER_UI_HIDE_DELAY_MS = 3000/);
 assert.match(js, /classList\.add\('is-ui-hidden'\)/);
 assert.match(js, /d\.type === 'buffering'[\s\S]*?showVideoUI\(\)/);
+assert.match(js, /function correctPlaybackDrift\(\)/);
+assert.match(js, /hardSeekCooldownMs/);
+assert.match(js, /const maxAdjustment = 0\.06/);
+assert.doesNotMatch(js, /nudge\(drift/);
+assert.match(js, /applyState\(st, \{ initial: true \}\)/);
 assert.match(js, /el\.playPause\.setAttribute\('aria-pressed', playing \? 'true' : 'false'\)/);
 assert.match(js, /el\.progressBar\.addEventListener\('pointerdown', onProgressPointerDown\)/);
 assert.match(js, /el\.progressBar\.addEventListener\('pointerup'/);
@@ -57,7 +62,9 @@ assert.match(js, /isIOSDevice\(\)[\s\S]*?enterNativeFullscreen/);
 assert.match(js, /document\.exitFullscreen/);
 assert.match(js, /el\.ctrlbar\.hidden = parsed\.kind === 'embed'/);
 assert.match(js, /el\.playPause\.hidden = parsed\.kind === 'embed'/);
-assert.match(js, /player\.load\(parsed, \{ autoplay: !!opts\.autoplay, controls: false \}\)/);
+assert.match(js, /player\.load\(parsed, \{ autoplay: false, controls: false \}\)/);
+assert.match(html, /assets\/js\/player\.js\?v=3\.1\.7/,
+  'cache-bust the player event change with the room release');
 assert.match(js, /player\._video\.controls = false/);
 assert.match(js, /if \(d\.ended\) el\.player\.classList\.add\('is-youtube-ended'\)/);
 assert.match(js, /progressDragging[\s\S]*?progressPreview[\s\S]*?seekToPosition/);
@@ -67,7 +74,7 @@ assert.match(playerJs, /fs: opts\.controls === false \? 0 : 1/);
 assert.match(playerJs, /disablekb: 1/);
 assert.match(playerJs, /rel: 0/);
 assert.match(playerJs, /addEventListener\('waiting',[^\n]*type: 'buffering'/);
-assert.match(playerJs, /addEventListener\('stalled',[^\n]*type: 'buffering'/);
+assert.match(playerJs, /addEventListener\('stalled',[^\n]*type: 'stalled'/);
 assert.match(playerJs, /enterNativeFullscreen/);
 assert.match(css, /\.room-body \.player \.vcenter\s*\{[^}]*left:\s*50%[^}]*top:\s*50%/s,
   'the site-owned play/pause button is centered on the video');

@@ -163,6 +163,10 @@
     updatedBy: '',
     updatedByName: ''
   };
+  let mediaBuffering = false;
+  let lastSyncSeekAt = 0;
+  let syncRateResetTimer = null;
+  let remoteApplyEpoch = 0;
 
   /* ============================== العناصر ============================== */
   const el = {
@@ -213,14 +217,15 @@
   const player = new window.WTPlayer.UnifiedPlayer(el.player, {
     onReady: () => {
       if (el.placeholder) { el.placeholder.remove(); el.placeholder = null; }
-      session.applyingRemote = true;
-      applyState(st, { initial: true });
-      setTimeout(() => { session.applyingRemote = false; }, 350);
       updateProgressUI();
       updatePlayIcon();
     },
     onStateChange: (d) => {
-      if (d && d.playing === false) showVideoUI();
+      if (d && d.playing === false) {
+        mediaBuffering = false;
+        resetSyncPlaybackRate();
+        showVideoUI();
+      }
       if (el.player && player.kind === 'youtube') {
         if (d.ended) el.player.classList.add('is-youtube-ended');
         else if (d.playing === true) el.player.classList.remove('is-youtube-ended');
@@ -245,15 +250,25 @@
       pokeVideoUI();
     },
     onEvent: (d) => {
-      if (d && (d.type === 'buffering' || d.type === 'stalled' || d.type === 'paused' || d.type === 'ended' || d.type === 'error')) {
+      if (d && d.type === 'buffering') {
+        mediaBuffering = true;
+        resetSyncPlaybackRate();
+        showVideoUI();
+      } else if (d && d.type === 'stalled') {
         showVideoUI();
       } else if (d && d.type === 'playing') {
+        mediaBuffering = false;
         pokeVideoUI();
+        if (!session.applyingRemote) correctPlaybackDrift();
+      } else if (d && (d.type === 'paused' || d.type === 'ended' || d.type === 'error')) {
+        mediaBuffering = false;
+        resetSyncPlaybackRate();
+        showVideoUI();
       }
       if (d.type === 'error') U.toast(d.message || 'حدث خطأ في المشغّل', 'error');
       if (d.type === 'autoplay-blocked') showAutoplayPrompt();
       if (d.type === 'retry' && session.videoParsed) {
-        loadVideo(session.videoParsed, { autoplay: st.playing, initial: true });
+        loadVideo(session.videoParsed);
       }
     },
     onTime: () => updateProgressUI()
@@ -609,7 +624,7 @@
       if (st.url && !savedUrl) publish({ force: true });
 
       /* تحميل الفيديو لا يحجز الحضور والدردشة أو اكتمال الاتصال. */
-      if (st.url) loadVideo(U.parseWatchUrl(st.url), { autoplay: st.playing, initial: true });
+      if (st.url) loadVideo(U.parseWatchUrl(st.url));
       else {
         renderPlayerPlaceholder();
         sysMessage('لا يوجد فيديو في هذه الغرفة بعد — أضف فيديو إلى قائمة التشغيل وابدأ عرضه');
@@ -649,12 +664,12 @@
     session.controllerName = incoming.updatedByName || '—';
     if (incoming.url && incoming.url !== previousUrl) {
       const parsed = U.parseWatchUrl(incoming.url);
-      if (parsed) { loadVideo(parsed, { autoplay: incoming.playing, remote: true }); return; }
+      if (parsed) { loadVideo(parsed); return; }
     }
     if (player.isReady()) applyState(incoming, { initial: true });
     else if (incoming.url) {
       const parsed = U.parseWatchUrl(incoming.url);
-      if (parsed) loadVideo(parsed, { autoplay: incoming.playing, remote: true });
+      if (parsed) loadVideo(parsed);
     }
   }
 
@@ -839,7 +854,7 @@
             session.controllerName = st.updatedByName || session.controllerName;
             if (changed && st.url && st.url !== previousUrl) {
               const parsed = U.parseWatchUrl(st.url);
-              if (parsed) loadVideo(parsed, { autoplay: st.playing, remote: true });
+              if (parsed) loadVideo(parsed);
             } else if (changed) {
               applyState(st, { initial: false });
             }
@@ -893,7 +908,7 @@
       const parsed = U.parseWatchUrl(incoming.url);
       if (parsed) {
         if (prevUrl && urlChanged) sysMessage('غيّر ' + (incoming.updatedByName || 'أحد المشاركين') + ' الفيديو');
-        loadVideo(parsed, { autoplay: incoming.playing, remote: true });
+        loadVideo(parsed);
         return;
       }
     }
@@ -903,53 +918,122 @@
     updateSyncBadge();
   }
 
-  /** تطبيق الحالة على المشغّل مع تصحيح الانحراف */
+  function beginRemoteApply() {
+    session.applyingRemote = true;
+    remoteApplyEpoch++;
+    return remoteApplyEpoch;
+  }
+
+  function finishRemoteApplyAfter(epoch, delay) {
+    setTimeout(() => {
+      if (epoch === remoteApplyEpoch) session.applyingRemote = false;
+    }, delay);
+  }
+
+  function syncNumber(name, fallback) {
+    const value = Number(CFG.sync && CFG.sync[name]);
+    return Number.isFinite(value) ? value : fallback;
+  }
+
+  function syncDriftTolerance() {
+    return Math.max(0.05, syncNumber('driftTolerance', 0.45));
+  }
+
+  function syncHardDrift() {
+    return Math.max(syncDriftTolerance() + 0.5, syncNumber('hardDrift', 4));
+  }
+
+  function resetSyncPlaybackRate() {
+    if (syncRateResetTimer !== null) clearTimeout(syncRateResetTimer);
+    syncRateResetTimer = null;
+    const video = player._video;
+    if (video) { try { video.playbackRate = 1; } catch (error) { } }
+  }
+
+  function setSyncPlaybackRate(drift) {
+    const video = player._video;
+    if (!video) return;
+    const maxAdjustment = 0.06;
+    const adjustment = U.clamp(Number(drift) * 0.035, -maxAdjustment, maxAdjustment);
+    const rate = 1 + adjustment;
+    try { video.playbackRate = rate; } catch (error) { resetSyncPlaybackRate(); return; }
+
+    if (syncRateResetTimer !== null) clearTimeout(syncRateResetTimer);
+    const checkMs = syncNumber('driftCheckMs', 2000);
+    const resetAfter = Math.max(6000, checkMs * 3);
+    syncRateResetTimer = setTimeout(() => {
+      syncRateResetTimer = null;
+      if (player._video === video) { try { video.playbackRate = 1; } catch (error) { } }
+    }, resetAfter);
+  }
+
+  function seekToSyncPosition(target, force) {
+    const cooldown = Math.max(0, syncNumber('hardSeekCooldownMs', 8000));
+    const now = Date.now();
+    if (!force && lastSyncSeekAt && now - lastSyncSeekAt < cooldown) return false;
+    resetSyncPlaybackRate();
+    lastSyncSeekAt = now;
+    player.seek(Math.max(0, Number(target) || 0));
+    return true;
+  }
+
+  /** Smoothly correct active playback; large errors use a cooldown-protected seek. */
+  function correctPlaybackDrift() {
+    if (!player.isReady() || !player.canSync()) return;
+    if (document.hidden || mediaBuffering || !st.playing || !player.isPlaying()) {
+      resetSyncPlaybackRate();
+      return;
+    }
+
+    const expected = expectedPos();
+    const current = Number(player.getCurrentTime());
+    const actual = Number.isFinite(current) ? current : 0;
+    const drift = expected - actual;
+    const abs = Math.abs(drift);
+    session.pendingDrift = abs;
+
+    if (abs <= syncDriftTolerance()) { resetSyncPlaybackRate(); return; }
+    const hardThreshold = player._video ? syncHardDrift() : Math.min(syncHardDrift(), 2.5);
+    const cooldown = Math.max(0, syncNumber('hardSeekCooldownMs', 8000));
+    if (abs >= hardThreshold && (!lastSyncSeekAt || Date.now() - lastSyncSeekAt >= cooldown)) {
+      seekToSyncPosition(expected, false);
+      return;
+    }
+    /* HTML5 media supports fine-grained rate changes; avoid abrupt speed jumps. */
+    setSyncPlaybackRate(drift);
+  }
+
+  /** Apply one authoritative room state without duplicate start-up seeks. */
   function applyState(s, opts) {
     opts = opts || {};
     if (!player.isReady()) return;
 
-    session.applyingRemote = true;
-
-    /* 1) الوقت المتوقع الآن (يلتحق المتأخرون بالجميع) */
-    const expected = opts.initial ? expectedPos() : expectedPos();
+    const applyEpoch = beginRemoteApply();
+    const expected = expectedPos();
+    const current = Number(player.getCurrentTime());
+    const actual = Number.isFinite(current) ? current : 0;
+    const drift = expected - actual;
+    const abs = Math.abs(drift);
     const canSync = player.canSync();
+    const wasPlaying = player.isPlaying();
+    session.pendingDrift = abs;
 
-    /* 2) تشغيل/إيقاف */
-    const cur = player.isPlaying();
-    if (s.playing && !cur) player.play();
-    else if (!s.playing && cur) player.pause();
-
-    /* 3) تصحيح الموضع */
-    if (canSync) {
-      const actual = player.getCurrentTime();
-      const drift = expected - actual;
-      const abs = Math.abs(drift);
-      session.pendingDrift = abs;
-
-      if (opts.initial || abs > (CFG.sync.hardDrift || 3)) {
-        player.seek(Math.max(0, expected));
-      } else if (abs > (CFG.sync.driftTolerance || 1.2)) {
-        nudge(drift > 0 ? 1.35 : 0.75, 1500);
-      } else if (abs > 0.35) {
-        nudge(drift > 0 ? 1.1 : 0.92, 900);
-      }
-      updateSyncBadge();
+    if (s.playing) {
+      if (canSync && opts.initial) seekToSyncPosition(expected, true);
+      else if (canSync && !wasPlaying && abs > syncDriftTolerance()) seekToSyncPosition(expected, false);
+      else if (wasPlaying) correctPlaybackDrift();
+      if (!wasPlaying) player.play();
+    } else {
+      mediaBuffering = false;
+      resetSyncPlaybackRate();
+      if (wasPlaying) player.pause();
+      if (canSync && (opts.initial || abs > 0.2)) player.seek(Math.max(0, expected));
     }
 
     updateProgressUI();
     updatePlayIcon();
-    setTimeout(() => { session.applyingRemote = false; }, 240);
-  }
-
-  let nudgeTimer = null;
-  function nudge(rate, ms) {
-    const v = player._video;
-    if (!v) return;
-    try {
-      v.playbackRate = rate;
-      clearTimeout(nudgeTimer);
-      nudgeTimer = setTimeout(() => { try { v.playbackRate = 1; } catch (e) { } }, ms);
-    } catch (e) { }
+    updateSyncBadge();
+    finishRemoteApplyAfter(applyEpoch, 240);
   }
 
   function updateSyncBadge() {
@@ -957,7 +1041,7 @@
     /* تفاصيل الانحراف لا تُعرض باستمرار لتبقى الواجهة هادئة؛ تصحيحها يعمل في الخلفية. */
     if (el.statusBadge) {
       el.statusBadge.title = !player.isReady() ? 'حالة اتصال الغرفة' :
-        (d <= 0.35 ? 'المشاهدة متزامنة' : 'يُصحّح الانحراف تلقائياً (' + d.toFixed(1) + ' ث)');
+        (d <= syncDriftTolerance() ? 'المشاهدة متزامنة' : 'يُصحّح الانحراف تلقائياً (' + d.toFixed(1) + ' ث)');
     }
   }
 
@@ -1071,6 +1155,10 @@
     opts = opts || {};
     if (!parsed) { renderPlayerPlaceholder('الرابط غير مدعوم'); return; }
     const version = ++videoLoadVersion;
+    const loadApplyEpoch = beginRemoteApply();
+    mediaBuffering = false;
+    lastSyncSeekAt = 0;
+    resetSyncPlaybackRate();
     clearAutoplayPrompt();
     session.videoParsed = parsed;
     session.videoTitle = String(opts.title || '').replace(/\s+/g, ' ').trim().slice(0, 180);
@@ -1089,7 +1177,8 @@
       el.player.classList.toggle('is-youtube', parsed.kind === 'youtube');
       el.player.classList.remove('is-youtube-ended');
       pokeVideoUI();
-      const loading = player.load(parsed, { autoplay: !!opts.autoplay, controls: false });
+      /* Apply the synchronized position before playback; YouTube autoplay at time zero caused a second visible jump. */
+      const loading = player.load(parsed, { autoplay: false, controls: false });
       updateProgressUI();
       await loading;
       if (version !== videoLoadVersion) return;
@@ -1097,12 +1186,9 @@
       if (el.playPause) el.playPause.hidden = parsed.kind === 'embed';
       updateProgressUI();
 
-      /* الموضع: عند الانضمام نحسب الوقت المتوقع، وإلا نستخدم الموضع المحفوظ */
-      const target = opts.initial ? expectedPos() : (st.pos || 0);
-      if (player.canSync() && target > 0.6) player.seek(target);
-
-      if (st.playing && player.canSync()) {
-        player.play();
+      /* نقطة تطبيق واحدة بعد التحميل: لا نبدأ ثم نقفز مرتين إلى الموضع نفسه. */
+      applyState(st, { initial: true });
+      if (version === videoLoadVersion && st.playing && player.canSync() && !player.isPlaying()) {
         setTimeout(() => {
           if (version === videoLoadVersion && st.playing && player.isReady() && !player.isPlaying()) showAutoplayPrompt();
         }, 1200);
@@ -1111,6 +1197,7 @@
       updateSyncBadge();
     } catch (err) {
       if (version !== videoLoadVersion || (err && err.code === 'load-cancelled')) return;
+      if (loadApplyEpoch === remoteApplyEpoch) session.applyingRemote = false;
       showVideoUI();
       updatePlayIcon();
     }
@@ -1190,15 +1277,8 @@
     /* 4) تصحيح الانحراف باستمرار (حتى لو لم تصل حالة جديدة) */
     clearInterval(session._driftTimer);
     session._driftTimer = setInterval(() => {
-      if (!session.ready || !player.isReady() || !player.canSync()) return;
-      const expected = expectedPos();
-      const actual = player.getCurrentTime();
-      const drift = expected - actual;
-      const abs = Math.abs(drift);
-      session.pendingDrift = abs;
-      if (abs > (CFG.sync.hardDrift || 3) && st.playing) player.seek(Math.max(0, expected));
-      else if (abs > (CFG.sync.driftTolerance || 1.2)) nudge(drift > 0 ? 1.3 : 0.78, 1400);
-      else if (abs > 0.4) nudge(drift > 0 ? 1.08 : 0.93, 800);
+      if (!session.ready) return;
+      correctPlaybackDrift();
     }, (CFG.sync && CFG.sync.driftCheckMs) || 2000);
   }
 
@@ -3480,7 +3560,7 @@
     st.pos = 0;
     st.playing = true;
     session.lastAppliedRev = -1;
-    loadVideo(parsed, { autoplay: true, title: item.title || parsed.label || '' });
+    loadVideo(parsed, { title: item.title || parsed.label || '' });
     publish({ force: true });
     el.playlistModal.hidden = true;
     sysMessage('بدأ ' + session.name + ' عرض «' + (item.title || parsed.label) + '»');
@@ -3975,10 +4055,13 @@
     window.addEventListener('pagehide', () => { saveChatDraft(); goodbye(true); });
     window.addEventListener('beforeunload', () => { saveChatDraft(); goodbye(true); });
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) goodbye(true, true); // Saving on tab switch is not leaving the room.
-      else if (session.ready) {
+      if (document.hidden) {
+        resetSyncPlaybackRate();
+        goodbye(true, true); // Saving on tab switch is not leaving the room.
+      } else if (session.ready) {
         if (!session.leaving) goodbyeTask = null; // A page restored from BFCache must start a fresh leave attempt.
         pingPresence(false);
+        correctPlaybackDrift();
       }
     });
     window.addEventListener('focus', () => { if (session.chatOpen) { session.unread = 0; updateMessagesBadge(); } });
@@ -4002,7 +4085,7 @@
     st.pos = 0;
     st.playing = true;
     session.lastAppliedRev = -1;
-    loadVideo(parsed, { autoplay: true });
+    loadVideo(parsed);
     publish({ force: true });
     sysMessage('غيّر ' + session.name + ' الفيديو');
     return true;
@@ -4239,10 +4322,10 @@
 
   function pokeVideoUI() {
     showVideoUI();
-    if (!el.player || !st.playing || !player.isReady() || !player.isPlaying()) return;
+    if (!el.player || mediaBuffering || !st.playing || !player.isReady() || !player.isPlaying()) return;
     playerUiHideTimer = setTimeout(() => {
       playerUiHideTimer = null;
-      if (st.playing && player.isReady() && player.isPlaying()) {
+      if (!mediaBuffering && st.playing && player.isReady() && player.isPlaying()) {
         el.player.classList.add('is-ui-hidden');
       }
     }, PLAYER_UI_HIDE_DELAY_MS);
@@ -4319,7 +4402,7 @@
       const parsed = U.parseWatchUrl(url);
       if (!parsed) return false;
       st.url = parsed.src; st.kind = parsed.kind;
-      loadVideo(parsed, { autoplay: st.playing });
+      loadVideo(parsed);
       publish({ force: true });
       return true;
     }
