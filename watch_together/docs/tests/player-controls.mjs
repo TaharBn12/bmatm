@@ -43,6 +43,9 @@ for (const id of ['centerPlayBtn', 'volRange', 'muteBtn', 'curTime', 'durTime', 
 }
 assert.match(js, /if \(el\.playPause\) el\.playPause\.addEventListener\('click', togglePlay\)/);
 assert.match(js, /if \(el\.clickLayer\)\s*\{[\s\S]*?el\.clickLayer\.addEventListener\('click'/);
+assert.match(js, /const PLAYER_UI_HIDE_DELAY_MS = 3000/);
+assert.match(js, /classList\.add\('is-ui-hidden'\)/);
+assert.match(js, /d\.type === 'buffering'[\s\S]*?showVideoUI\(\)/);
 assert.match(js, /el\.playPause\.setAttribute\('aria-pressed', playing \? 'true' : 'false'\)/);
 assert.match(js, /el\.progressBar\.addEventListener\('pointerdown', onProgressPointerDown\)/);
 assert.match(js, /el\.progressBar\.addEventListener\('pointerup'/);
@@ -63,9 +66,13 @@ assert.match(playerJs, /controls: opts\.controls === false \? 0 : 1/);
 assert.match(playerJs, /fs: opts\.controls === false \? 0 : 1/);
 assert.match(playerJs, /disablekb: 1/);
 assert.match(playerJs, /rel: 0/);
+assert.match(playerJs, /addEventListener\('waiting',[^\n]*type: 'buffering'/);
+assert.match(playerJs, /addEventListener\('stalled',[^\n]*type: 'buffering'/);
 assert.match(playerJs, /enterNativeFullscreen/);
 assert.match(css, /\.room-body \.player \.vcenter\s*\{[^}]*left:\s*50%[^}]*top:\s*50%/s,
   'the site-owned play/pause button is centered on the video');
+assert.match(css, /\.room-body \.player\.is-ui-hidden \.vcenter\s*\{[^}]*opacity:\s*0[^}]*visibility:\s*hidden[^}]*pointer-events:\s*none/s,
+  'the central control is fully hidden and cannot intercept taps while playback continues');
 assert.match(css, /\.room-body \.vc__progress \.progress__bar\s*\{[^}]*direction:\s*ltr/);
 assert.match(css, /\.progress__bar\s*\{[^}]*touch-action:\s*none/s, 'touch scrubbing does not scroll the page');
 assert.match(css, /\.player\.is-embed \.vclicklayer \{ display: none; \}/, 'external embeds still receive their own controls');
