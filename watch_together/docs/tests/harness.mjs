@@ -292,6 +292,7 @@ export function createRoomEnv(o = {}) {
     querySelector: (s) => body.querySelector(s),
     querySelectorAll: (s) => body.querySelectorAll(s),
     addEventListener: (ev, fn) => (documentStub._h[ev] = documentStub._h[ev] || []).push(fn),
+    removeEventListener: (ev, fn) => { documentStub._h[ev] = (documentStub._h[ev] || []).filter(listener => listener !== fn); },
     dispatch(ev, e) {
       (documentStub._h[ev] || []).forEach(fn => fn(Object.assign({ type: ev, target: body, preventDefault() { } }, e)));
     },

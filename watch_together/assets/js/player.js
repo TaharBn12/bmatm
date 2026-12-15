@@ -61,6 +61,8 @@
     this._cancelLoad = null;
     this._nativeFullscreenVideo = null;
     this._nativeFullscreenCleanup = null;
+    this._nativeControlsFallbackVideo = null;
+    this._nativeControlsFallbackPrevious = false;
   }
 
   UnifiedPlayer.prototype.isReady = function () { return this.state === S.READY; };
@@ -111,6 +113,11 @@
     if (this._cancelLoad) this._cancelLoad();
     this._pendingLoad = null;
     if (this._nativeFullscreenCleanup) this._nativeFullscreenCleanup();
+    if (this._nativeControlsFallbackVideo) {
+      try { this._nativeControlsFallbackVideo.controls = this._nativeControlsFallbackPrevious; } catch (e) { }
+      this._nativeControlsFallbackVideo = null;
+      this._nativeControlsFallbackPrevious = false;
+    }
     const video = this._video;
     this._video = null;          /* تجاهل أحداث pause/error المتأخرة للمصدر السابق */
     try { this._hls && this._hls.destroy(); } catch (e) { }
@@ -339,64 +346,85 @@
   };
 
   /*
-   * استخدم مشغّل النظام على iOS إن أمكن: HTMLVideoElement يوفّر
-   * webkitEnterFullscreen، بينما مشغّل YouTube يتيح Fullscreen على iframe.
-   * تعاد null عند غياب API كي تختار الغرفة ملء الشاشة المعتاد كحل بديل.
+   * Use the video element's native fullscreen path on iPhone/iPad. Prefer the
+   * standard API (used by newer iOS WebKit shells such as Chrome) and keep the
+   * legacy WebKit entry point as a fallback. A successful request remains active
+   * until the corresponding fullscreen-exit event restores the room controls.
    */
   UnifiedPlayer.prototype.enterNativeFullscreen = function () {
-    if (this._video && typeof this._video.webkitEnterFullscreen === 'function') {
-      const video = this._video;
-      const previousControls = video.controls;
-      return new Promise((resolve) => {
-        let settled = false;
-        let timer = null;
-        const restore = () => {
-          if (timer !== null) clearTimeout(timer);
-          timer = null;
-          video.removeEventListener('webkitbeginfullscreen', onBegin);
-          video.removeEventListener('webkitendfullscreen', onEnd);
-          video.controls = previousControls;
-          if (this._nativeFullscreenVideo === video) this._nativeFullscreenVideo = null;
-          if (this._nativeFullscreenCleanup === restore) this._nativeFullscreenCleanup = null;
-        };
-        const finish = (entered) => {
-          if (settled) return;
-          settled = true;
-          if (!entered) restore();
-          resolve(!!entered);
-        };
-        const onBegin = () => {
-          if (settled) return;
-          settled = true;
-          if (timer !== null) clearTimeout(timer);
-          timer = null;
-          video.removeEventListener('webkitbeginfullscreen', onBegin);
-          resolve(true);
-        };
-        const onEnd = () => restore();
+    const video = this._video;
+    if (video) {
+      const method = typeof video.requestFullscreen === 'function' ? 'requestFullscreen'
+        : typeof video.webkitEnterFullscreen === 'function' ? 'webkitEnterFullscreen'
+          : typeof video.webkitRequestFullscreen === 'function' ? 'webkitRequestFullscreen' : '';
+      if (method) {
+        const self = this;
+        const previousControls = video.controls;
+        return new Promise((resolve) => {
+          let settled = false;
+          let entered = false;
+          let timer = null;
+          const isFullscreen = () => {
+            try {
+              return document.fullscreenElement === video || document.webkitFullscreenElement === video ||
+                video.webkitDisplayingFullscreen === true;
+            } catch (e) { return video.webkitDisplayingFullscreen === true; }
+          };
+          const restore = () => {
+            if (timer !== null) clearTimeout(timer);
+            timer = null;
+            video.removeEventListener('webkitbeginfullscreen', onBegin);
+            video.removeEventListener('webkitendfullscreen', onEnd);
+            if (document.removeEventListener) {
+              document.removeEventListener('fullscreenchange', onFullscreenChange);
+              document.removeEventListener('webkitfullscreenchange', onFullscreenChange);
+            }
+            video.controls = previousControls;
+            if (self._nativeFullscreenVideo === video) self._nativeFullscreenVideo = null;
+            if (self._nativeFullscreenCleanup === restore) self._nativeFullscreenCleanup = null;
+          };
+          const finish = (active) => {
+            if (settled) return;
+            settled = true;
+            if (active) {
+              entered = true;
+              if (timer !== null) clearTimeout(timer);
+              timer = null;
+              video.removeEventListener('webkitbeginfullscreen', onBegin);
+            } else restore();
+            resolve(!!active);
+          };
+          const onBegin = () => finish(true);
+          const onEnd = () => {
+            if (entered) restore();
+            else finish(false);
+          };
+          const onFullscreenChange = () => {
+            if (isFullscreen()) finish(true);
+            else if (entered) restore();
+          };
 
-        /* iOS can omit its native playback UI when the page hides video controls. */
-        video.controls = true;
-        this._nativeFullscreenVideo = video;
-        this._nativeFullscreenCleanup = restore;
-        video.addEventListener('webkitbeginfullscreen', onBegin, { once: true });
-        video.addEventListener('webkitendfullscreen', onEnd, { once: true });
-        try {
-          const result = video.webkitEnterFullscreen();
-          if (result && typeof result.then === 'function') {
-            result.then(() => {
-              if (video.webkitDisplayingFullscreen) onBegin();
-            }, () => finish(false));
+          /* iOS can omit its native playback UI when inline controls are hidden. */
+          video.controls = true;
+          self._nativeFullscreenVideo = video;
+          self._nativeFullscreenCleanup = restore;
+          video.addEventListener('webkitbeginfullscreen', onBegin);
+          video.addEventListener('webkitendfullscreen', onEnd);
+          document.addEventListener('fullscreenchange', onFullscreenChange);
+          document.addEventListener('webkitfullscreenchange', onFullscreenChange);
+          try {
+            const result = video[method]();
+            if (result && typeof result.then === 'function') result.then(() => finish(true), () => finish(false));
+            else if (isFullscreen()) finish(true);
+            if (!settled) {
+              /* Some iOS browsers dispatch beginfullscreen after the tap stack. */
+              timer = setTimeout(() => finish(isFullscreen()), 2500);
+            }
+          } catch (error) {
+            finish(false);
           }
-          if (!settled) {
-            timer = setTimeout(() => {
-              finish(video.webkitDisplayingFullscreen === true);
-            }, 1200);
-          }
-        } catch (error) {
-          finish(false);
-        }
-      });
+        });
+      }
     }
 
     let target = null;
@@ -404,8 +432,8 @@
     if (this.kind === 'youtube') {
       target = this._yt && this._yt.getIframe ? this._yt.getIframe() : this._iframe;
       request = target && (target.requestFullscreen || target.webkitRequestFullscreen);
-    } else if (this._video) {
-      target = this._video;
+    } else if (video) {
+      target = video;
       request = target.requestFullscreen || target.webkitRequestFullscreen;
     }
     if (!target || typeof request !== 'function') return null;
@@ -417,6 +445,17 @@
     } catch (error) {
       return Promise.resolve(false);
     }
+  };
+
+  UnifiedPlayer.prototype.showNativeControls = function () {
+    const video = this._video;
+    if (!video) return false;
+    if (this._nativeControlsFallbackVideo !== video) {
+      this._nativeControlsFallbackVideo = video;
+      this._nativeControlsFallbackPrevious = video.controls;
+    }
+    video.controls = true;
+    return true;
   };
 
   /* ---------- واجهة التحكم الموحّدة ---------- */

@@ -93,14 +93,20 @@ try {
     documentStub.dispatch('fullscreenchange', {});
     return Promise.resolve();
   };
+  const previousVideo = player._video;
+  const fallbackVideo = new env.El('video');
+  fallbackVideo.controls = false;
+  player._video = fallbackVideo;
   player.enterNativeFullscreen = () => { iosNativeRequests++; return Promise.resolve(false); };
   button.click();
   await wait(15);
-  check(iosNativeRequests === 2 && documentStub.fullscreenElement === stage,
-    'a rejected iPhone native-player request falls back to room fullscreen');
-  button.click();
-  await wait(15);
-  check(!documentStub.fullscreenElement, 'the iPhone fullscreen fallback can be exited normally');
+  check(iosNativeRequests === 2 && !documentStub.fullscreenElement && !stage.classList.contains('is-app-fullscreen'),
+    'iPhone does not expand the room when native video fullscreen is rejected');
+  check(fallbackVideo.controls && player._nativeControlsFallbackVideo === fallbackVideo,
+    'failed iPhone fullscreen leaves the video’s native controls available as a usable fallback');
+  player._video = previousVideo;
+  player._nativeControlsFallbackVideo = null;
+  player._nativeControlsFallbackPrevious = false;
 
   player.isReady = previousIsReady;
   player.enterNativeFullscreen = previousNativeRequest;

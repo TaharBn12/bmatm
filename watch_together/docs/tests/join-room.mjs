@@ -154,7 +154,7 @@ function makeWsServer() {
         this.broadcast(r, { type: 'roles', roles: members }, null); return;
       }
       if (msg.type === 'typing') {
-        this.broadcast(r, { type: 'typing', clientId: sock.attrs.clientId, name: sock.attrs.name }, sock); return;
+        this.broadcast(r, { type: 'typing', clientId: sock.attrs.clientId, name: sock.attrs.name, active: msg.active !== false }, sock); return;
       }
       if (msg.type === 'leave') { this.detach(sock); return; }
     },
@@ -426,6 +426,18 @@ async function testWebSocket() {
   host.sandbox.WTRoom.setVideo(VIDEO_A);
   await wait(200);
   t('ws: تغيير الفيديو من المالك يصل للضيف', !!findVideo(guest) && findVideo(guest).src === VIDEO_A);
+
+  const guestTypingInput = guest.byId.get('chatInput');
+  guestTypingInput.value = 'أكتب للغرفة';
+  guestTypingInput.dispatch('input', {});
+  await wait(40);
+  const hostTyping = host.byId.get('typing');
+  t('ws: مؤشر الكتابة يظهر فوراً مع اسم المشارك',
+    hostTyping.classList.contains('is-active') && hostTyping.querySelector('.typing__text')?.textContent === 'طهّار يكتب الآن');
+  guestTypingInput.value = '';
+  guestTypingInput.dispatch('input', {});
+  await wait(40);
+  t('ws: مسح النص يوقف مؤشر الكتابة فوراً', !hostTyping.classList.contains('is-active') && hostTyping.getAttribute('aria-hidden') === 'true');
 
   host.byId.get('chatInput').value = 'أهلاً من المضيف';
   host.byId.get('chatForm').dispatch('submit', {});

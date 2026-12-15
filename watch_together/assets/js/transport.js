@@ -177,6 +177,7 @@
   }
   makeBase.prototype.publishState = function () { };
   makeBase.prototype.sendChat = function () { };
+  makeBase.prototype.sendTyping = function () { return false; };
   makeBase.prototype.close = function () { };
 
   /* ============================== 1) WebSocket (سيرفر Java) ============================== */
@@ -348,6 +349,13 @@
     const m = Object.assign({ id: U.uid('m'), ts: Date.now(), room: this.roomId, client: this.meta.clientId }, message);
     this._send({ type: 'chat', room: this.roomId, message: m });
     return m;
+  };
+  WsTransport.prototype.sendTyping = function (message) {
+    if (this._closedByUser || !this.ws || this.ws.readyState !== 1) return false;
+    try {
+      this._send(Object.assign({ type: 'typing', room: this.roomId }, message || {}));
+      return true;
+    } catch (e) { return false; }
   };
   WsTransport.prototype.close = function () {
     this._closedByUser = true;
@@ -975,6 +983,11 @@
         }
         return;
       }
+      if (msg.event === 'broadcast' && msg.payload && msg.payload.event === 'typing') {
+        const typing = msg.payload.payload || {};
+        if (typing.clientId !== self.meta.clientId) self.emit('typing', typing);
+        return;
+      }
       if (msg.event !== 'postgres_changes') return;
       const changes = (msg.payload && msg.payload.data && msg.payload.data.changes) || [];
       changes.forEach(c => {
@@ -1117,6 +1130,25 @@
     if (this._pendingChats.length > 200) this._pendingChats.splice(0, this._pendingChats.length - 200);
     this._flushPendingChats();
     return local;
+  };
+
+  SupabaseTransport.prototype.sendTyping = function (message) {
+    const ws = this.ws;
+    if (this._closedByUser || !this._realtimeConnected || !ws || ws.readyState !== 1) return false;
+    const payload = {
+      clientId: this.meta.clientId || '',
+      name: String((message && message.name) || this.meta.name || 'مشارك').slice(0, 30),
+      active: !(message && message.active === false)
+    };
+    try {
+      ws.send(JSON.stringify({
+        topic: 'room:' + this.roomId,
+        event: 'broadcast',
+        payload: { type: 'broadcast', event: 'typing', payload },
+        ref: String(++this._seq)
+      }));
+      return true;
+    } catch (e) { return false; }
   };
 
   /** يتعلّم عمود نصّ الرسالة من صفّ حقيقي (جدول قديم يستخدم text/message بدل body) */
@@ -1405,6 +1437,12 @@
     const list = (Array.isArray(prev) ? prev : []).concat([m]).slice(-100);
     U.store.set(this._msgsKey, list);
     return m;
+  };
+
+  LocalTransport.prototype.sendTyping = function (message) {
+    if (this._closedByUser) return false;
+    this._bc(Object.assign({ type: 'typing', clientId: this.meta.clientId, name: this.meta.name, active: true }, message || {}));
+    return true;
   };
 
   LocalTransport.prototype.addQueueItem = function (item) {

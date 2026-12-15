@@ -713,7 +713,8 @@ public final class RoomStore implements WebSocketServer.Listener {
         conn.attrs.put("lastSeen", System.currentTimeMillis());
         broadcast(r, Json.map("type", "typing",
                 "clientId", Json.str(conn.attrs, "clientId", ""),
-                "name", Json.str(conn.attrs, "name", "زائر")), conn);
+                "name", Json.str(conn.attrs, "name", "زائر"),
+                "active", Json.bool(msg, "active", true)), conn);
     }
 
     private void handleSetRole(WsConnection conn, String roomId, Map<String, Object> msg) {
