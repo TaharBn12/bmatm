@@ -136,11 +136,17 @@ try {
   assert.equal(playerElement.classList.contains('is-ui-hidden'), true, 'recovered playback starts a fresh three-second timer');
 
   stageElement.dispatch('pointermove', { clientX: 20 });
-  assert.equal(stageElement.classList.contains('is-ui-hidden'), false, 'moving over the player reveals all controls');
-  fakeClock.advanceBy(3000);
-  assert.equal(stageElement.classList.contains('is-ui-hidden'), true, 'pointer-revealed controls auto-hide after three seconds');
+  assert.equal(stageElement.classList.contains('is-ui-hidden'), true, 'pointer movement alone does not reveal hidden controls');
   stageElement.dispatch('pointerdown', { clientX: 80 });
-  assert.equal(stageElement.classList.contains('is-ui-hidden'), false, 'tapping the player reveals its controls');
+  assert.equal(stageElement.classList.contains('is-ui-hidden'), true, 'a pointer press without a click does not reveal controls');
+  stageElement.dispatch('focusin', {});
+  assert.equal(stageElement.classList.contains('is-ui-hidden'), true, 'keyboard focus alone does not reveal hidden controls');
+  await wait(330); // pass the intentional double-click debounce on the player surface
+  byId.get('clickLayer').click();
+  assert.equal(room.player.isPlaying(), false, 'clicking the video surface toggles playback');
+  assert.equal(stageElement.classList.contains('is-ui-hidden'), false, 'clicking the video surface reveals its controls');
+  button.click();
+  assert.equal(room.player.isPlaying(), true, 'the revealed play button resumes playback');
   bar.dispatch('pointerdown', { clientX: 25, pointerId: 8, button: 0 });
   bar.dispatch('pointermove', { clientX: 45, pointerId: 8 });
   bar.dispatch('pointerup', { clientX: 45, pointerId: 8 });
@@ -148,6 +154,8 @@ try {
   assert.equal(stageElement.classList.contains('is-ui-hidden'), false, 'scrubbing the progress bar keeps controls visible');
   fakeClock.advanceBy(3000);
   assert.equal(stageElement.classList.contains('is-ui-hidden'), true, 'controls auto-hide after a seek completes');
+  bar.dispatch('pointermove', { clientX: 60 });
+  assert.equal(stageElement.classList.contains('is-ui-hidden'), true, 'hovering over the seek strip does not reveal controls');
   fullscreenButton.click();
   assert.equal(stageElement.classList.contains('is-ui-hidden'), false, 'using the fullscreen button reveals the player controls');
   video.pause();

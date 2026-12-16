@@ -42,8 +42,12 @@ for (const id of ['centerPlayBtn', 'volRange', 'muteBtn', 'curTime', 'durTime', 
   assert.ok(!html.includes(`id="${id}"`), `${id} is not part of the room UI`);
 }
 assert.match(js, /if \(el\.playPause\) el\.playPause\.addEventListener\('click', togglePlay\)/);
-assert.match(js, /el\.stage\.addEventListener\('pointermove', pokeVideoUI\)/,
-  'pointer movement over the stage reveals controls and restarts the hide timer');
+assert.doesNotMatch(js, /el\.stage\.addEventListener\('pointer(?:move|down)'|el\.stage\.addEventListener\('focusin'/,
+  'pointer movement, pointer-down, and keyboard focus alone do not reveal controls');
+assert.match(js, /el\.clickLayer\.addEventListener\('click'/,
+  'a deliberate click on the video surface reveals controls by toggling playback');
+assert.match(js, /if \(progressDragging\) \{[\s\S]*?pokeVideoUI\(\)/,
+  'pointer movement only keeps controls visible during an active seek drag');
 assert.match(js, /if \(el\.clickLayer\)\s*\{[\s\S]*?el\.clickLayer\.addEventListener\('click'/);
 assert.match(js, /const PLAYER_UI_HIDE_DELAY_MS = 3000/);
 assert.match(js, /setPlayerUIHidden\(true\)/,
@@ -70,9 +74,9 @@ assert.match(html, /assets\/js\/config\.js\?v=3\.8\.6/,
   'expose the updated room build');
 assert.match(html, /assets\/js\/player\.js\?v=3\.2\.0/,
   'cache-bust the native fullscreen player change');
-assert.match(html, /assets\/js\/room\.js\?v=3\.8\.13/,
-  'cache-bust the room player auto-hide change');
-assert.match(html, /assets\/css\/app\.css\?v=4\.14\.0/,
+assert.match(html, /assets\/js\/room\.js\?v=3\.8\.14/,
+  'cache-bust the click-only room player auto-hide change');
+assert.match(html, /assets\/css\/app\.css\?v=4\.14\.1/,
   'cache-bust the room control auto-hide styles');
 assert.match(js, /player\._nativeFullscreenVideo !== player\._video/,
   'room access updates do not hide controls while the iOS native player is open');

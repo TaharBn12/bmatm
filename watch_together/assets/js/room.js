@@ -3027,7 +3027,6 @@
   }
 
   function syncChatWidgetFullscreen() {
-    pokeVideoUI();
     if (!el.chatWidget || !el.stage || !el.roomMain) return;
     const fullscreen = isStageFullscreen();
     if (fullscreen && el.chatWidget.parentNode !== el.stage) el.stage.appendChild(el.chatWidget);
@@ -3672,11 +3671,6 @@
       pokeVideoUI();
       localControl('toggle');
     };
-    if (el.stage) {
-      el.stage.addEventListener('pointermove', pokeVideoUI);
-      el.stage.addEventListener('pointerdown', pokeVideoUI);
-      el.stage.addEventListener('focusin', pokeVideoUI);
-    }
     if (el.playPause) el.playPause.addEventListener('click', togglePlay);
     if (el.clickLayer) {
       let lastSurfaceClick = 0;
@@ -4326,7 +4320,6 @@
     if (el.player) el.player.classList.remove('is-youtube-ended');
     localControl('seek');
     updateProgressUI();
-    pokeVideoUI();
     return true;
   }
 
@@ -4351,9 +4344,9 @@
 
   function onProgressPointerMove(event) {
     if (!el.progressBar) return;
-    pokeVideoUI();
     if (progressDragging) {
       if (progressPointerId !== null && event.pointerId !== undefined && event.pointerId !== progressPointerId) return;
+      pokeVideoUI();
       progressPreview = progressTimeAt(event.clientX);
       updateProgressUI();
       setProgressTip(progressPreview, durationPercent(progressPreview));
