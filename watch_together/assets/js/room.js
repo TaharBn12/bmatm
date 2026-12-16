@@ -256,6 +256,8 @@
         resetSyncPlaybackRate();
         showVideoUI();
       } else if (d && d.type === 'stalled') {
+        mediaBuffering = true;
+        resetSyncPlaybackRate();
         showVideoUI();
       } else if (d && d.type === 'playing') {
         mediaBuffering = false;
@@ -3025,6 +3027,7 @@
   }
 
   function syncChatWidgetFullscreen() {
+    pokeVideoUI();
     if (!el.chatWidget || !el.stage || !el.roomMain) return;
     const fullscreen = isStageFullscreen();
     if (fullscreen && el.chatWidget.parentNode !== el.stage) el.stage.appendChild(el.chatWidget);
@@ -3669,6 +3672,11 @@
       pokeVideoUI();
       localControl('toggle');
     };
+    if (el.stage) {
+      el.stage.addEventListener('pointermove', pokeVideoUI);
+      el.stage.addEventListener('pointerdown', pokeVideoUI);
+      el.stage.addEventListener('focusin', pokeVideoUI);
+    }
     if (el.playPause) el.playPause.addEventListener('click', togglePlay);
     if (el.clickLayer) {
       let lastSurfaceClick = 0;
@@ -3692,6 +3700,7 @@
     }
 
     if (el.videoFullscreen) el.videoFullscreen.addEventListener('click', async () => {
+      pokeVideoUI();
       const fullscreen = currentFullscreenElement();
       const exit = document.exitFullscreen || document.webkitExitFullscreen;
       if (fullscreen === el.stage) {
@@ -4325,6 +4334,7 @@
     if (!el.progressBar || el.progressBar.getAttribute('aria-disabled') === 'true') return;
     if (event.button !== undefined && event.button !== 0) return;
     event.preventDefault();
+    pokeVideoUI();
     progressDragging = true;
     progressPointerId = event.pointerId === undefined ? null : event.pointerId;
     progressPreview = progressTimeAt(event.clientX);
@@ -4341,6 +4351,7 @@
 
   function onProgressPointerMove(event) {
     if (!el.progressBar) return;
+    pokeVideoUI();
     if (progressDragging) {
       if (progressPointerId !== null && event.pointerId !== undefined && event.pointerId !== progressPointerId) return;
       progressPreview = progressTimeAt(event.clientX);
@@ -4390,9 +4401,15 @@
     playerUiHideTimer = null;
   }
 
+  function setPlayerUIHidden(hidden) {
+    const hide = !!hidden;
+    if (el.player) el.player.classList.toggle('is-ui-hidden', hide);
+    if (el.stage) el.stage.classList.toggle('is-ui-hidden', hide);
+  }
+
   function showVideoUI() {
     clearPlayerUiHideTimer();
-    if (el.player) el.player.classList.remove('is-ui-hidden');
+    setPlayerUIHidden(false);
   }
 
   function pokeVideoUI() {
@@ -4401,7 +4418,7 @@
     playerUiHideTimer = setTimeout(() => {
       playerUiHideTimer = null;
       if (!mediaBuffering && st.playing && player.isReady() && player.isPlaying()) {
-        el.player.classList.add('is-ui-hidden');
+        setPlayerUIHidden(true);
       }
     }, PLAYER_UI_HIDE_DELAY_MS);
   }

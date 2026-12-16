@@ -98,26 +98,34 @@ try {
 
   fakeClock = createFakeClock(env.sandbox);
   const playerElement = byId.get('player');
+  const stageElement = byId.get('stage');
+  const fullscreenButton = byId.get('videoFullscreenBtn');
   const video = room.player._video;
   button.click();
   assert.equal(room.player.isPlaying(), true, 'central button starts playback');
   assert.equal(button.getAttribute('aria-pressed'), 'true', 'central button updates its pressed state');
   assert.equal(button.getAttribute('aria-label'), 'إيقاف الفيديو');
   assert.equal(playerElement.classList.contains('is-ui-hidden'), false, 'the custom action remains visible as playback starts');
+  assert.equal(stageElement.classList.contains('is-ui-hidden'), false, 'seek and fullscreen controls remain visible during the grace period');
   fakeClock.advanceBy(2999);
   assert.equal(playerElement.classList.contains('is-ui-hidden'), false, 'the custom action stays visible for the full three-second grace period');
   fakeClock.advanceBy(1);
   assert.equal(playerElement.classList.contains('is-ui-hidden'), true, 'the custom action hides after three seconds of playback');
+  assert.equal(stageElement.classList.contains('is-ui-hidden'), true, 'the seek bar hides with the central control');
 
   byId.get('clickLayer').click();
   assert.equal(room.player.isPlaying(), false, 'the site-owned video surface toggles playback without exposing iframe UI');
   assert.equal(button.getAttribute('aria-pressed'), 'false');
   assert.equal(playerElement.classList.contains('is-ui-hidden'), false, 'pressing the video surface reveals the custom action again');
+  assert.equal(stageElement.classList.contains('is-ui-hidden'), false, 'pressing the video surface also reveals navigation and fullscreen controls');
 
   button.click();
   assert.equal(room.player.isPlaying(), true, 'the central button resumes playback');
   video.dispatch('stalled');
   assert.equal(playerElement.classList.contains('is-ui-hidden'), false, 'a stalled network request reveals the control');
+  assert.equal(stageElement.classList.contains('is-ui-hidden'), false, 'a network stall reveals the seek and fullscreen controls');
+  fakeClock.advanceBy(4000);
+  assert.equal(stageElement.classList.contains('is-ui-hidden'), false, 'controls stay visible while the network remains stalled');
   video.dispatch('playing');
   fakeClock.advanceBy(3000);
   assert.equal(playerElement.classList.contains('is-ui-hidden'), true, 'the control hides again after playback recovers');
@@ -126,8 +134,25 @@ try {
   video.dispatch('playing');
   fakeClock.advanceBy(3000);
   assert.equal(playerElement.classList.contains('is-ui-hidden'), true, 'recovered playback starts a fresh three-second timer');
+
+  stageElement.dispatch('pointermove', { clientX: 20 });
+  assert.equal(stageElement.classList.contains('is-ui-hidden'), false, 'moving over the player reveals all controls');
+  fakeClock.advanceBy(3000);
+  assert.equal(stageElement.classList.contains('is-ui-hidden'), true, 'pointer-revealed controls auto-hide after three seconds');
+  stageElement.dispatch('pointerdown', { clientX: 80 });
+  assert.equal(stageElement.classList.contains('is-ui-hidden'), false, 'tapping the player reveals its controls');
+  bar.dispatch('pointerdown', { clientX: 25, pointerId: 8, button: 0 });
+  bar.dispatch('pointermove', { clientX: 45, pointerId: 8 });
+  bar.dispatch('pointerup', { clientX: 45, pointerId: 8 });
+  assert.equal(room.player.getCurrentTime(), 45, 'seeking from the revealed progress bar still works');
+  assert.equal(stageElement.classList.contains('is-ui-hidden'), false, 'scrubbing the progress bar keeps controls visible');
+  fakeClock.advanceBy(3000);
+  assert.equal(stageElement.classList.contains('is-ui-hidden'), true, 'controls auto-hide after a seek completes');
+  fullscreenButton.click();
+  assert.equal(stageElement.classList.contains('is-ui-hidden'), false, 'using the fullscreen button reveals the player controls');
   video.pause();
   assert.equal(playerElement.classList.contains('is-ui-hidden'), false, 'an automatic media pause reveals the control immediately');
+  assert.equal(stageElement.classList.contains('is-ui-hidden'), false, 'an automatic media pause reveals all player controls');
 
   room.player._fire('onStateChange', { playing: false, ended: true });
   assert.equal(byId.get('player').classList.contains('is-youtube-ended'), false,
