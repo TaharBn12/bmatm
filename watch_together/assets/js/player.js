@@ -346,16 +346,17 @@
   };
 
   /*
-   * Use the video element's native fullscreen path on iPhone/iPad. Prefer the
-   * standard API (used by newer iOS WebKit shells such as Chrome) and keep the
-   * legacy WebKit entry point as a fallback. A successful request remains active
-   * until the corresponding fullscreen-exit event restores the room controls.
+   * Use the video element's native fullscreen path on iPhone/iPad. Prefer
+   * WebKit's dedicated video-player entry point when present: on iOS this opens
+   * the system media player, while requestFullscreen may only fullscreen the
+   * inline element. Keep the standard API as a fallback for newer WebKit shells
+   * where the dedicated entry point is absent. Restore room controls on exit.
    */
   UnifiedPlayer.prototype.enterNativeFullscreen = function () {
     const video = this._video;
     if (video) {
-      const method = typeof video.requestFullscreen === 'function' ? 'requestFullscreen'
-        : typeof video.webkitEnterFullscreen === 'function' ? 'webkitEnterFullscreen'
+      const method = typeof video.webkitEnterFullscreen === 'function' ? 'webkitEnterFullscreen'
+        : typeof video.requestFullscreen === 'function' ? 'requestFullscreen'
           : typeof video.webkitRequestFullscreen === 'function' ? 'webkitRequestFullscreen' : '';
       if (method) {
         const self = this;
