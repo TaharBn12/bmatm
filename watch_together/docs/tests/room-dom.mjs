@@ -49,6 +49,10 @@ const run = async () => {
   ];
   const missing = needed.filter(id => !byId.has(id));
   t('كل عناصر الواجهة الجديدة موجودة', missing.length === 0, missing.join(','));
+  const typingIndicator = byId.get('typing');
+  t('مؤشر الكتابة حيّ لقارئ الشاشة ويستخدم نقاطاً متحركة',
+    typingIndicator.getAttribute('role') === 'status' && typingIndicator.getAttribute('aria-live') === 'polite' &&
+    !!typingIndicator.querySelector('.typing__dots') && !!typingIndicator.querySelector('.typing__text'));
   t('زر التشغيل المركزي المخصص يبدأ بحالة «تشغيل» ويُخفى حتى يصبح الفيديو جاهزاً',
     byId.get('playPauseBtn').getAttribute('aria-label') === 'تشغيل الفيديو' &&
     byId.get('playPauseBtn').getAttribute('aria-pressed') === 'false' && byId.get('playPauseBtn').hidden);

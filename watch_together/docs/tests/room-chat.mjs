@@ -344,6 +344,20 @@ const run = async () => {
   };
   const peerA = await makePeer('أمين');
   const peerB = await makePeer('سليم');
+  const typingInputA = peerA.byId.get('chatInput');
+  const typingB = peerB.byId.get('typing');
+  typingInputA.value = 'أكتب رسالة الآن';
+  typingInputA.dispatch('input', {});
+  await wait(40);
+  t('الكتابة المحلية تظهر كبطاقة أنيقة مع اسم المشارك ونص واضح',
+    typingB.classList.contains('is-active') && typingB.querySelector('.typing__text')?.textContent === 'أمين يكتب الآن' &&
+    typingB.getAttribute('aria-hidden') === 'false');
+  typingInputA.value = '';
+  typingInputA.dispatch('input', {});
+  await wait(40);
+  t('مؤشر الكتابة يختفي فور مسح المسودة', !typingB.classList.contains('is-active') &&
+    typingB.querySelector('.typing__text')?.textContent === '' && typingB.getAttribute('aria-hidden') === 'true');
+
   peerA.byId.get('chatInput').value = 'رسالة مشتركة';
   peerA.byId.get('chatForm').dispatch('submit', {});
   await wait(50);

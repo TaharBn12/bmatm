@@ -142,6 +142,38 @@ const run = async () => {
   const local = new envA2.WTTransport.LocalTransport();
   t('constructors ok', !!local && !!sb);
 
+  class FakeRealtimeSocket {
+    constructor(url) {
+      this.url = url; this.readyState = 0; this.frames = [];
+      FakeRealtimeSocket.instances.push(this);
+    }
+    send(text) { this.frames.push(JSON.parse(text)); }
+    open() { this.readyState = 1; if (this.onopen) this.onopen({}); }
+    frame(value) { if (this.onmessage) this.onmessage({ data: JSON.stringify(value) }); }
+    close() { this.readyState = 3; if (this.onclose) this.onclose({}); }
+  }
+  FakeRealtimeSocket.instances = [];
+  envA2.WebSocket = FakeRealtimeSocket;
+  sb.roomId = 'ABC123'; sb.meta = { clientId: 'clientA', name: 'أمين' };
+  const typingEvents = [];
+  sb.on('typing', event => typingEvents.push(event));
+  sb._openRealtime();
+  const realtime = FakeRealtimeSocket.instances[0];
+  realtime.open();
+  t('supabase realtime join sent', realtime.frames[0]?.event === 'phx_join' && realtime.frames[0]?.topic === 'room:ABC123');
+  realtime.frame({ event: 'phx_reply', payload: { status: 'ok' } });
+  t('supabase typing sends after joining its realtime channel', sb.sendTyping({ name: 'أمين', active: true }));
+  const typingFrame = realtime.frames[realtime.frames.length - 1];
+  t('supabase typing is an ephemeral channel broadcast', typingFrame?.event === 'broadcast' &&
+    typingFrame.payload?.event === 'typing' && typingFrame.payload.payload?.clientId === 'clientA' &&
+    typingFrame.payload.payload?.active === true);
+  realtime.frame({ event: 'broadcast', payload: { event: 'typing', payload: { clientId: 'clientB', name: 'سليم', active: true } } });
+  t('supabase realtime typing is received and self echoes are ignored', typingEvents.length === 1 &&
+    typingEvents[0].clientId === 'clientB' && typingEvents[0].active === true);
+  sb.sendTyping({ name: 'أمين', active: false });
+  t('supabase typing stop signal is sent', realtime.frames[realtime.frames.length - 1]?.payload?.payload?.active === false);
+  sb.close();
+
   /* ---------- 4) WsTransport: ترميز رسائل البروتوكول ---------- */
   const sent = [];
   const fakeWs = { readyState: 1, send: (s) => sent.push(s), close(){} };
@@ -150,11 +182,14 @@ const run = async () => {
   wt._send({ type: 'join', room: 'ABC123' });
   wt.publishState({ pos: 10, playing: true, seq: 3 });
   const m = wt.sendChat({ name: 'أمين', text: 'مرحبا', client: 'clientA' });
+  wt.sendTyping({ clientId: 'clientA', name: 'أمين', active: false });
   t('ws join sent', JSON.parse(sent[0]).type === 'join');
   t('ws state sent', JSON.parse(sent[1]).type === 'state' && JSON.parse(sent[1]).state.pos === 10);
   const chatMsg = JSON.parse(sent[2]);
   t('ws chat sent', chatMsg.type === 'chat' && chatMsg.message.text === 'مرحبا' && chatMsg.message.client === 'clientA');
   t('ws chat local id', typeof m.id === 'string' && m.id.length > 3);
+  const wsTyping = JSON.parse(sent[3]);
+  t('ws typing active/stop signal includes room identity', wsTyping.type === 'typing' && wsTyping.room === 'ABC123' && wsTyping.active === false);
 
   /* ==================== 5) التحاق المتأخرين بالوقت الصحيح ==================== */
   const t0 = 1_700_000_000_000;

@@ -31,6 +31,8 @@ try {
 
   let nativeVideoFullscreenCalls = 0;
   const nativeVideo = e.player._video;
+  nativeVideo.requestFullscreen = undefined;
+  nativeVideo.webkitRequestFullscreen = undefined;
   nativeVideo.controls = false; // The room deliberately hides inline browser controls.
   let nativeControlsAtEntry = false;
   nativeVideo.webkitEnterFullscreen = () => {
@@ -48,10 +50,52 @@ try {
   assert.equal(e.player._nativeFullscreenVideo, null, 'native fullscreen state is cleared on exit');
   checks++;
 
+  const standardFullscreen = make();
+  const standardLoad = standardFullscreen.player.load(file('standard-fullscreen'), { controls: false });
+  standardFullscreen.player._video.dispatch('loadedmetadata');
+  await standardLoad;
+  const standardVideo = standardFullscreen.player._video;
+  standardVideo.controls = false;
+  let standardRequests = 0, legacyRequests = 0;
+  standardVideo.webkitEnterFullscreen = () => { legacyRequests++; };
+  standardVideo.requestFullscreen = () => {
+    standardRequests++;
+    standardFullscreen.documentStub.fullscreenElement = standardVideo;
+    standardFullscreen.documentStub.dispatch('fullscreenchange', {});
+    return Promise.resolve();
+  };
+  assert.equal(await standardFullscreen.player.enterNativeFullscreen(), true,
+    'the standard video fullscreen API is preferred for modern iOS WebKit browsers');
+  assert.equal(standardRequests, 1);
+  assert.equal(legacyRequests, 0, 'modern WebKit shells use the standard request instead of a silent legacy no-op');
+  assert.equal(standardVideo.controls, true, 'native controls stay visible during standard fullscreen');
+  standardFullscreen.documentStub.fullscreenElement = null;
+  standardFullscreen.documentStub.dispatch('fullscreenchange', {});
+  assert.equal(standardVideo.controls, false, 'standard fullscreen exit restores room-owned controls');
+  assert.equal(standardFullscreen.player._nativeFullscreenVideo, null);
+  checks++;
+
+  const delayedNative = make();
+  const delayedLoad = delayedNative.player.load(file('delayed-native'), { controls: false });
+  delayedNative.player._video.dispatch('loadedmetadata');
+  await delayedLoad;
+  delayedNative.player._video.requestFullscreen = undefined;
+  delayedNative.player._video.webkitRequestFullscreen = undefined;
+  delayedNative.player._video.webkitEnterFullscreen = () => {
+    setTimeout(() => delayedNative.player._video.dispatch('webkitbeginfullscreen'), 1350);
+  };
+  assert.equal(await delayedNative.player.enterNativeFullscreen(), true,
+    'a delayed iOS beginfullscreen event is allowed to arrive after the tap');
+  delayedNative.player._video.dispatch('webkitendfullscreen');
+  assert.equal(delayedNative.player._video.controls, false);
+  checks++;
+
   const nativeFailure = make();
   const nativeFailureLoad = nativeFailure.player.load(file('native-failure'), { controls: false });
   nativeFailure.player._video.dispatch('loadedmetadata');
   await nativeFailureLoad;
+  nativeFailure.player._video.requestFullscreen = undefined;
+  nativeFailure.player._video.webkitRequestFullscreen = undefined;
   nativeFailure.player._video.webkitEnterFullscreen = () => { throw new Error('fullscreen denied'); };
   assert.equal(await nativeFailure.player.enterNativeFullscreen(), false,
     'a synchronously rejected native fullscreen request reports failure so the room can use its fallback');

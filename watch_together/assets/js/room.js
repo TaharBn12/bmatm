@@ -95,7 +95,8 @@
     recentSent: {},
     lastChatSend: 0,
     lastTypingSent: 0,
-    typingNames: {},
+    isTyping: false,
+    typingNames: Object.create(null),
     unread: 0,
     chatOpen: false,
     chatDocked: false,
@@ -774,7 +775,8 @@
     }
     if (el.player) el.player.classList.toggle('player--view-only', locked);
     updateProgressUI();
-    if (player && player._video && player._nativeFullscreenVideo !== player._video) player._video.controls = false;
+    if (player && player._video && player._nativeFullscreenVideo !== player._video &&
+        player._nativeControlsFallbackVideo !== player._video) player._video.controls = false;
     if (el.room) el.room.classList.toggle('room--viewer', locked);
     renderMembers();
   }
@@ -1289,7 +1291,7 @@
     const now = Date.now();
     session.members[id] = Object.assign({
       id, name: name || 'زائر', host: false, me: false, role: session.roles[id] || 'viewer',
-      lastSeen: now, joined: prev ? prev.joined : now, typing: false
+      lastSeen: now, joined: prev ? prev.joined : now, typing: !!session.typingNames[id]
     }, prev || {}, extra || {}, { lastSeen: now });
     if (session.roles[id]) session.members[id].role = session.roles[id];
     renderMembers();
@@ -1298,8 +1300,10 @@
   function removeMember(id) {
     const m = session.members[id];
     if (!m) return;
+    const wasTyping = forgetTyping(id);
     delete session.members[id];
-    renderMembers();
+    if (wasTyping) renderTyping();
+    else renderMembers();
     if (!m.me) sysMessage(m.name + ' غادر الغرفة');
   }
 
@@ -2062,7 +2066,7 @@
     if (!atts.length) {
       const sent = sendMessage(text, 'chat');
       /* لم يُرسَل (تهدئة/اتصال) → نُبقي النص وشريط الرد كي يعيد المحاولة */
-      if (sent) { input.value = ''; clearChatDraft(); autosize(); }
+      if (sent) { stopTypingSignal(); input.value = ''; clearChatDraft(); autosize(); }
       return;
     }
     return sendWithMedia(text);
@@ -2313,6 +2317,7 @@
     if (!done.length) { U.toast('لا توجد ملفات جاهزة للإرسال', 'warn', 2600); return false; }
     const sent = sendMessage(text, 'chat', done.map(a => a.media));
     if (sent) {
+      stopTypingSignal();
       if (el.chatInput) { el.chatInput.value = ''; clearChatDraft(); autosize(); }
       session.attachments = [];
       renderTray();
@@ -2568,22 +2573,79 @@
     });
   })();
 
+  function forgetTyping(id) {
+    const entry = session.typingNames[id];
+    if (!entry) return false;
+    if (entry.timer) clearTimeout(entry.timer);
+    delete session.typingNames[id];
+    return true;
+  }
+
   function handleTyping(d) {
-    if (!d || d.clientId === session.clientId) return;
-    session.typingNames[d.clientId] = { name: d.name, at: Date.now() };
+    if (!d) return;
+    const clientId = String(d.clientId || d.client_id || '').trim();
+    if (!clientId || clientId === session.clientId) return;
+    if (d.active === false) {
+      if (forgetTyping(clientId)) renderTyping();
+      return;
+    }
+    const name = String(d.name || d.display_name || '').trim().slice(0, 30);
+    if (!name) return;
+    forgetTyping(clientId);
+    const entry = { name, at: Date.now(), timer: null };
+    session.typingNames[clientId] = entry;
+    entry.timer = setTimeout(() => {
+      if (session.typingNames[clientId] !== entry) return;
+      delete session.typingNames[clientId];
+      renderTyping();
+    }, 4100);
     renderTyping();
   }
 
   function renderTyping() {
     const now = Date.now();
-    Object.keys(session.typingNames).forEach(k => { if (now - session.typingNames[k].at > 4000) delete session.typingNames[k]; });
-    const names = Object.values(session.typingNames).map(x => x.name);
-    el.typing.textContent = names.length
-      ? names.slice(0, 2).join('، ') + (names.length > 2 ? ' وآخرون' : '') + ' يكتب…'
-      : '';
-    const typingSet = new Set(names);
-    Object.values(session.members).forEach(m => { m.typing = typingSet.has(m.name); });
+    Object.keys(session.typingNames).forEach(id => {
+      const entry = session.typingNames[id];
+      if (!entry || now - entry.at >= 4000) forgetTyping(id);
+    });
+    const names = Object.keys(session.typingNames).map(id => session.typingNames[id].name);
+    const text = names.length === 1
+      ? names[0] + ' يكتب الآن'
+      : names.length === 2
+        ? names[0] + ' و' + names[1] + ' يكتبان الآن'
+        : names.length > 2
+          ? names.slice(0, 2).join('، ') + ' وآخرون يكتبون الآن'
+          : '';
+    const textNode = el.typing && el.typing.querySelector('.typing__text');
+    if (textNode) {
+      if (textNode.textContent !== text) textNode.textContent = text;
+    } else if (el.typing && el.typing.textContent !== text) {
+      el.typing.textContent = text;
+    }
+    if (el.typing) {
+      el.typing.classList.toggle('is-active', names.length > 0);
+      el.typing.setAttribute('aria-hidden', names.length ? 'false' : 'true');
+    }
+    const typingSet = new Set(Object.keys(session.typingNames));
+    Object.values(session.members).forEach(m => { m.typing = typingSet.has(String(m.id)); });
     renderMembers();
+  }
+
+  function sendTypingSignal(active) {
+    const transport = session.transport;
+    if (!session.ready || !transport || typeof transport.sendTyping !== 'function') return false;
+    return transport.sendTyping({
+      clientId: session.clientId,
+      name: session.name,
+      active: active !== false
+    });
+  }
+
+  function stopTypingSignal() {
+    if (!session.isTyping) return;
+    session.isTyping = false;
+    session.lastTypingSent = Date.now();
+    sendTypingSignal(false);
   }
 
   function autosize() {
@@ -3652,7 +3714,11 @@
         const nativeRequest = player.enterNativeFullscreen();
         if (nativeRequest) {
           try { if (await nativeRequest) return; }
-          catch (error) { /* نتابع إلى ملء شاشة الغرفة كحل بديل */ }
+          catch (error) { /* نتابع إلى عناصر التحكم الأصلية للفيديو */ }
+        }
+        if (player._video && typeof player.showNativeControls === 'function' && player.showNativeControls()) {
+          U.toast('لم يفتح المتصفح مشغّل iPhone تلقائياً؛ استخدم زر ملء الشاشة داخل أدوات الفيديو.', 'warn', 5000);
+          return;
         }
       }
 
@@ -3868,15 +3934,15 @@
       autosize();
       saveChatDraft();
       if (session.chatOpen) requestAnimationFrame(positionChatPanel);
+      if (!String(el.chatInput.value || '').trim()) { stopTypingSignal(); return; }
       const now = Date.now();
-      if (session.ready && session.transport && now - session.lastTypingSent > 1600) {
+      if (session.ready && session.transport && (!session.isTyping || now - session.lastTypingSent > 1600)) {
         session.lastTypingSent = now;
-        const t = session.transport;
-        const payload = { type: 'typing', clientId: session.clientId, name: session.name };
-        if (t.kind === 'ws' && t._send) t._send(payload);
-        else if (t.kind === 'local' && t._bc) t._bc(payload);
+        session.isTyping = true;
+        sendTypingSignal(true);
       }
     });
+    el.chatInput.addEventListener('blur', stopTypingSignal);
     el.chatInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
