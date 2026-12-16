@@ -96,11 +96,22 @@ try {
   const previousVideo = player._video;
   const fallbackVideo = new env.El('video');
   fallbackVideo.controls = false;
+  fallbackVideo.webkitEnterFullscreen = () => {};
   player._video = fallbackVideo;
-  player.enterNativeFullscreen = () => { iosNativeRequests++; return Promise.resolve(false); };
+  player.enterNativeFullscreen = () => { iosNativeRequests++; return Promise.resolve(true); };
+  env.sandbox.navigator.userAgent = 'desktop-test-agent';
+  const requestsBeforeWebKitRoute = requestCount;
   button.click();
   await wait(15);
-  check(iosNativeRequests === 2 && !documentStub.fullscreenElement && !stage.classList.contains('is-app-fullscreen'),
+  check(iosNativeRequests === 2 && requestCount === requestsBeforeWebKitRoute &&
+    !documentStub.fullscreenElement && !stage.classList.contains('is-app-fullscreen'),
+    'WebKit native video capability selects the player path even when the user-agent does not identify iPhone');
+
+  player.enterNativeFullscreen = () => { iosNativeRequests++; return Promise.resolve(false); };
+  env.sandbox.navigator.userAgent = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15';
+  button.click();
+  await wait(15);
+  check(iosNativeRequests === 3 && !documentStub.fullscreenElement && !stage.classList.contains('is-app-fullscreen'),
     'iPhone does not expand the room when native video fullscreen is rejected');
   check(fallbackVideo.controls && player._nativeControlsFallbackVideo === fallbackVideo,
     'failed iPhone fullscreen leaves the video’s native controls available as a usable fallback');

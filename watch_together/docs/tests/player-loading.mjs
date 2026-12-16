@@ -31,7 +31,8 @@ try {
 
   let nativeVideoFullscreenCalls = 0;
   const nativeVideo = e.player._video;
-  nativeVideo.requestFullscreen = undefined;
+  let standardVideoFullscreenCalls = 0;
+  nativeVideo.requestFullscreen = () => { standardVideoFullscreenCalls++; return Promise.resolve(); };
   nativeVideo.webkitRequestFullscreen = undefined;
   nativeVideo.controls = false; // The room deliberately hides inline browser controls.
   let nativeControlsAtEntry = false;
@@ -41,8 +42,9 @@ try {
     nativeVideo.dispatch('webkitbeginfullscreen');
   };
   assert.equal(await e.player.enterNativeFullscreen(), true,
-    'native HTML video fullscreen API is used when available');
+    'the dedicated WebKit video fullscreen API is used when available');
   assert.equal(nativeVideoFullscreenCalls, 1);
+  assert.equal(standardVideoFullscreenCalls, 0, 'WebKit opens the iOS system player before generic element fullscreen');
   assert.equal(nativeControlsAtEntry, true, 'iOS native controls are enabled before entering video fullscreen');
   assert.equal(nativeVideo.controls, true, 'native controls stay visible while the iPhone player is active');
   nativeVideo.dispatch('webkitendfullscreen');
@@ -56,8 +58,9 @@ try {
   await standardLoad;
   const standardVideo = standardFullscreen.player._video;
   standardVideo.controls = false;
-  let standardRequests = 0, legacyRequests = 0;
-  standardVideo.webkitEnterFullscreen = () => { legacyRequests++; };
+  let standardRequests = 0;
+  standardVideo.webkitEnterFullscreen = undefined;
+  standardVideo.webkitRequestFullscreen = undefined;
   standardVideo.requestFullscreen = () => {
     standardRequests++;
     standardFullscreen.documentStub.fullscreenElement = standardVideo;
@@ -65,9 +68,8 @@ try {
     return Promise.resolve();
   };
   assert.equal(await standardFullscreen.player.enterNativeFullscreen(), true,
-    'the standard video fullscreen API is preferred for modern iOS WebKit browsers');
+    'the standard fullscreen API remains a fallback when the dedicated WebKit method is absent');
   assert.equal(standardRequests, 1);
-  assert.equal(legacyRequests, 0, 'modern WebKit shells use the standard request instead of a silent legacy no-op');
   assert.equal(standardVideo.controls, true, 'native controls stay visible during standard fullscreen');
   standardFullscreen.documentStub.fullscreenElement = null;
   standardFullscreen.documentStub.dispatch('fullscreenchange', {});

@@ -63,11 +63,11 @@ assert.match(js, /document\.exitFullscreen/);
 assert.match(js, /el\.ctrlbar\.hidden = parsed\.kind === 'embed'/);
 assert.match(js, /el\.playPause\.hidden = parsed\.kind === 'embed'/);
 assert.match(js, /player\.load\(parsed, \{ autoplay: false, controls: false \}\)/);
-assert.match(html, /assets\/js\/config\.js\?v=3\.8\.5/,
+assert.match(html, /assets\/js\/config\.js\?v=3\.8\.6/,
   'expose the updated room build');
-assert.match(html, /assets\/js\/player\.js\?v=3\.1\.9/,
+assert.match(html, /assets\/js\/player\.js\?v=3\.2\.0/,
   'cache-bust the native fullscreen player change');
-assert.match(html, /assets\/js\/room\.js\?v=3\.8\.11/,
+assert.match(html, /assets\/js\/room\.js\?v=3\.8\.12/,
   'cache-bust the room fullscreen change');
 assert.match(js, /player\._nativeFullscreenVideo !== player\._video/,
   'room access updates do not hide controls while the iOS native player is open');

@@ -3709,15 +3709,24 @@
         catch (error) { U.toast('أغلق وضع ملء الشاشة الحالي أولاً', 'warn'); return; }
       }
 
-      /* على iPhone/iPad اطلب شاشة الفيديو الأصلية قبل ملء شاشة الغرفة. */
-      if (isIOSDevice() && player.isReady() && typeof player.enterNativeFullscreen === 'function') {
-        const nativeRequest = player.enterNativeFullscreen();
-        if (nativeRequest) {
-          try { if (await nativeRequest) return; }
-          catch (error) { /* نتابع إلى عناصر التحكم الأصلية للفيديو */ }
+      /* على iPhone/iPad استخدم مشغّل الفيديو الأصلي، ولا توسّع الغرفة عند تعذّر فتحه. */
+      const video = player && player._video;
+      const preferNativeVideoFullscreen = isIOSDevice() ||
+        !!(video && typeof video.webkitEnterFullscreen === 'function');
+      if (preferNativeVideoFullscreen) {
+        if (player.isReady() && typeof player.enterNativeFullscreen === 'function') {
+          const nativeRequest = player.enterNativeFullscreen();
+          if (nativeRequest) {
+            try { if (await nativeRequest) return; }
+            catch (error) { /* نتابع إلى عناصر التحكم الأصلية للفيديو */ }
+          }
         }
-        if (player._video && typeof player.showNativeControls === 'function' && player.showNativeControls()) {
-          U.toast('لم يفتح المتصفح مشغّل iPhone تلقائياً؛ استخدم زر ملء الشاشة داخل أدوات الفيديو.', 'warn', 5000);
+        if (video) {
+          if (typeof player.showNativeControls === 'function' && player.showNativeControls()) {
+            U.toast('لم يفتح المتصفح مشغّل الفيديو تلقائياً؛ استخدم زر ملء الشاشة داخل أدوات الفيديو.', 'warn', 5000);
+            return;
+          }
+          U.toast('تعذّر فتح مشغّل الفيديو الأصلي على هذا الجهاز.', 'warn', 5000);
           return;
         }
       }
