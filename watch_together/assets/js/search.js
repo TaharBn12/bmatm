@@ -1,7 +1,7 @@
 /* =========================================================
    WatchTogether — صفحة البحث (search.js)
    ---------------------------------------------------------
-   • المصادر: ديليموشن ويوتيوب وPornFlip وePorner (18+)، من سيرفر Java.
+   • المصادر: TMDb للأفلام والمسلسلات، ديليموشن ويوتيوب وPornFlip وePorner (18+)، من سيرفر Java.
    • مصادر البالغين تتطلب إقراراً صريحاً بالعمر في كل جلسة قبل أي طلب؛ لا يُخزّن البحث في السجل.
    • ديليموشن: يستخرج السيرفر رابط التشغيل عبر yt-dlp؛ PornFlip وePorner يستخدمان المشغّل المضمّن.
    • يوتيوب: يُشغّل بمشغّله الرسمي داخل iframe (بلا مفتاح API).
@@ -21,7 +21,8 @@
   const $ = id => document.getElementById(id);
   const el = {
     form: $('searchForm'), input: $('searchInput'), go: $('searchGo'), clear: $('searchClear'),
-    sources: $('searchSources'), types: $('searchTypes'), chips: $('searchChips'), status: $('searchStatus'), note: $('serverNote'),
+    sources: $('searchSources'), types: $('searchTypes'), tmdbTypes: $('tmdbTypes'), tmdbAttribution: $('tmdbAttribution'),
+    chips: $('searchChips'), status: $('searchStatus'), note: $('serverNote'),
     noteText: $('serverNoteText'),
     results: $('results'), empty: $('empty'), emptyText: $('emptyText'),
     browseBar: $('browseBar'), browseBack: $('browseBack'), browseTitle: $('browseTitle'), browseMeta: $('browseMeta'),
@@ -44,6 +45,7 @@
 
   const QUICK_DM = ['وثائقيات', 'موسيقى', 'طبخ', 'رياضة', 'تقنية', 'أفلام قصيرة'];
   const QUICK_YT = ['محاضرات', 'قرآن', 'أغاني', 'برمجة', 'طبخ', 'رياضة'];
+  const QUICK_TMDB = ['Dune', 'Interstellar', 'The Godfather', 'مسلسلات عربية'];
   const RECENT_KEY = 'search:recent';
   const ADULT_ACK_KEY = 'wt:search:adult-confirmed';
   const PENDING = 'pending-queue:';
@@ -61,7 +63,7 @@
   };
 
   const state = {
-    query: '', site: 'eporner', searchType: 'video', items: [], viewItems: [], view: 'search', loading: false,
+    query: '', site: 'eporner', searchType: 'video', tmdbType: 'multi', items: [], viewItems: [], view: 'search', loading: false,
     browse: null, favoriteKeys: new Set(), favoriteError: null,
     adultConfirmed: false,    /* إقرار 18+ مؤقت للجلسة فقط */
     previousSite: 'dailymotion', pendingAdultAction: '', pendingAdultQuery: '',
@@ -134,6 +136,30 @@
       const url = new URL(String(raw || '').trim());
       if (!(httpsOnly ? url.protocol === 'https:' : ['http:', 'https:'].includes(url.protocol)) || url.username || url.password) return '';
       return url.href;
+    } catch (_) { return ''; }
+  }
+
+  function tmdbPosterUrl(raw) {
+    let path = String(raw || '').trim();
+    if (/^https:\/\//i.test(path)) {
+      try {
+        const url = new URL(path);
+        if (url.origin !== 'https://image.tmdb.org' || url.username || url.password || url.search || url.hash || url.port ||
+            !url.pathname.startsWith('/t/p/w500/')) return '';
+        path = url.pathname.slice('/t/p/w500'.length);
+      } catch (_) { return ''; }
+    }
+    return /^\/[A-Za-z0-9_-]{1,120}\.(?:jpg|jpeg|png|webp)$/i.test(path)
+      ? 'https://image.tmdb.org/t/p/w500' + path : '';
+  }
+
+  function safeTmdbDetailsUrl(raw) {
+    const safe = safeWebUrl(raw, true);
+    if (!safe) return '';
+    try {
+      const url = new URL(safe);
+      return url.origin === 'https://www.themoviedb.org' && /^\/(?:movie|tv)\/[1-9]\d{0,9}\/?$/.test(url.pathname) &&
+        !url.search && !url.hash ? url.href : '';
     } catch (_) { return ''; }
   }
 
@@ -225,11 +251,15 @@
     const isDM = source === 'dailymotion' || source === 'dm';
     const isPF = source === 'pornflip';
     const isEP = source === 'eporner';
-    const type = ['video', 'channel', 'playlist'].includes(String(raw.type || '').toLowerCase())
-      ? String(raw.type || '').toLowerCase() : 'video';
+    const isTMDB = source === 'tmdb';
+    const rawType = String(raw.type || '').toLowerCase();
+    const type = ['video', 'channel', 'playlist', 'movie', 'tv'].includes(rawType) ? rawType : 'video';
     let id = String(raw.id || '').trim();
     let url = String(raw.url || '').trim();
-    if (type === 'video') {
+    if (isTMDB) {
+      if (!['movie', 'tv'].includes(type) || !/^[1-9]\d{0,9}$/.test(id)) return null;
+      url = 'https://www.themoviedb.org/' + type + '/' + id;
+    } else if (type === 'video') {
       if (isYT) {
         if (!/^[A-Za-z0-9_-]{11}$/.test(id)) id = U.parseYouTube(url) || '';
         if (!/^[A-Za-z0-9_-]{11}$/.test(id)) return null;
@@ -270,9 +300,10 @@
     }
     url = isPF ? safePornFlipUrl(url) : isEP ? safeEpornerUrl(url) : safeWebUrl(url, false);
     if (!url) return null;
-    let thumb = isPF ? safePornFlipUrl(raw.thumb || raw.thumbnail || '')
-      : isEP ? safeEpornerUrl(raw.thumb || raw.thumbnail || raw.default_thumb && raw.default_thumb.src || '')
-      : safeWebUrl(raw.thumb || raw.thumbnail || '', true);
+    let thumb = isTMDB ? tmdbPosterUrl(raw.thumb || raw.posterPath || raw.poster_path || raw.thumbnail || '')
+      : isPF ? safePornFlipUrl(raw.thumb || raw.thumbnail || '')
+        : isEP ? safeEpornerUrl(raw.thumb || raw.thumbnail || raw.default_thumb && raw.default_thumb.src || '')
+          : safeWebUrl(raw.thumb || raw.thumbnail || '', true);
     if (!thumb && isYT && type === 'video') thumb = 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg';
     if (!thumb && isDM) thumb = 'https://www.dailymotion.com/thumbnail/video/' + id;
     const rawCategories = Array.isArray(raw.categoryRefs) ? raw.categoryRefs : raw.categories;
@@ -310,9 +341,16 @@
     const channelUrl = isYT ? safeYouTubeProfile(raw.channelUrl || raw.channel_url ||
       (channelId.match(/^UC[A-Za-z0-9_-]{20,30}$/) ? 'https://www.youtube.com/channel/' + channelId : '')) : '';
     const title = String(raw.title || '').replace(/\s+/g, ' ').trim().slice(0, 240) || 'بدون عنوان';
+    const releaseDate = isTMDB ? String(raw.releaseDate || raw.release_date || raw.first_air_date || '').trim().slice(0, 10) : '';
+    const ratingValue = isTMDB ? Number(raw.rating == null ? raw.vote_average : raw.rating) : 0;
+    const rating = Number.isFinite(ratingValue) && ratingValue >= 0 && ratingValue <= 10 ? ratingValue : 0;
+    const originalTitle = isTMDB ? String(raw.originalTitle || raw.original_title || raw.original_name || '')
+      .replace(/\s+/g, ' ').trim().slice(0, 240) : '';
+    const overview = isTMDB ? String(raw.overview || '').replace(/\s+/g, ' ').trim().slice(0, 600) : '';
     return {
-      id, type, site: isYT ? 'youtube' : isDM ? 'dailymotion' : isPF ? 'pornflip' : isEP ? 'eporner' : (source || 'external'),
+      id, type, site: isYT ? 'youtube' : isDM ? 'dailymotion' : isPF ? 'pornflip' : isEP ? 'eporner' : isTMDB ? 'tmdb' : (source || 'external'),
       title, url, thumb, duration: Number(raw.duration || raw.length_sec) || 0, author,
+      originalTitle, releaseDate, rating, overview,
       embedUrl: isEP ? safeEpornerEmbed(raw.embed || raw.embedUrl, id) : '',
       categories, categoryRefs, performerRefs, quality, translation, channelId, channelUrl,
       count: Number(raw.count || raw.channel_follower_count || raw.views || 0) || 0
@@ -399,6 +437,8 @@
       params.set('offset', String(browse.offset || 0));
     } else if (site === 'youtube') {
       params.set('type', type || 'video');
+    } else if (site === 'tmdb') {
+      params.set('type', type || 'multi');
     }
     const url = api + '?' + params.toString();
     let response = null;
@@ -531,7 +571,9 @@
     try {
       let result = null;
       try {
-        result = await fromServer(query, LIMIT, state.site, state.site === 'youtube' ? state.searchType : 'video');
+        const requestType = state.site === 'youtube' ? state.searchType
+          : state.site === 'tmdb' ? state.tmdbType : 'video';
+        result = await fromServer(query, LIMIT, state.site, requestType);
         if (token !== state.token) return;
         state.server = result !== null;
       } catch (error) {
@@ -550,7 +592,7 @@
       }
       if (!result) {
         state.server = false;
-        result = ['youtube', 'pornflip', 'eporner'].includes(state.site)
+        result = ['youtube', 'pornflip', 'eporner', 'tmdb'].includes(state.site)
           ? { items: [], source: 'none' }
           : await fromDailymotion(query, LIMIT);
         if (token !== state.token) return;
@@ -598,6 +640,11 @@
           el.emptyText.textContent = state.server === false
             ? 'عمليات ePorner تحتاج خادم Java.' + (state.reason ? ' — ' + state.reason : ' شغّل الخادم أو اضبط javaServer.apiBase ثم أعد المحاولة.')
             : 'لم يُرجع ePorner نتائج عن «' + query + '» — جرّب عبارة أخرى.';
+        } else if (state.site === 'tmdb') {
+          el.emptyText.textContent = state.server === false
+            ? 'بحث TMDb يحتاج سيرفر Java مضبوطًا بمتغير TMDB_API_READ_ACCESS_TOKEN.' +
+              (state.reason ? ' — ' + state.reason : ' اضبطه في بيئة الخادم ثم أعد المحاولة.')
+            : 'لم يُرجع TMDb نتائج عن «' + query + '» — جرّب عبارة أخرى.';
         } else {
           el.emptyText.textContent = 'لا نتائج لـ «' + query + '» في ديليموشن — جرّب كلمة أخرى.';
         }
@@ -616,7 +663,8 @@
           result.source === 'pornflip-html' ? 'PornFlip (صفحة النتائج)' :
           result.source === 'eporner-api' ? 'ePorner API v2' :
           result.source === 'yt-dlp' ? 'yt-dlp على السيرفر' :
-          result.source === 'dailymotion-api' ? 'واجهة ديليموشن' : 'ديليموشن مباشرة'
+          result.source === 'dailymotion-api' ? 'واجهة ديليموشن' :
+          result.source === 'tmdb' ? 'TMDb API' : 'ديليموشن مباشرة'
         ));
         loadFavoriteState(false).then(() => {
           if (token === state.token && state.view === 'search' && !state.browse) render(state.items);
@@ -634,8 +682,10 @@
           : state.site === 'eporner'
             ? 'تعذّر الاتصال بواجهة ePorner API (' + (error.status || '5xx') + '): ' + (error.message || '') +
               (error.retryAfter ? ' — أعد المحاولة بعد ' + error.retryAfter + ' ثانية' : '')
-            : 'خدمة البحث على السيرفر معطّلة (' + (error.status || '5xx') + '): ' + (error.message || '') +
-              ' — حدّث yt-dlp: py -m pip install -U yt-dlp'
+            : state.site === 'tmdb'
+              ? 'تعذّر الاتصال بواجهة TMDb (' + (error.status || '5xx') + '): ' + (error.message || '')
+              : 'خدمة البحث على السيرفر معطّلة (' + (error.status || '5xx') + '): ' + (error.message || '') +
+                ' — حدّث yt-dlp: py -m pip install -U yt-dlp'
         : 'تعذّر البحث — تحقّق من الاتصال ثم أعد المحاولة';
       status(error && error.message ? error.message : 'تعذّر البحث', true);
     } finally {
@@ -705,7 +755,9 @@
         ? 'بحث PornFlip يحتاج سيرفر Java، ويُشغّل عبر مشغّله المضمّن. '
         : state.site === 'eporner'
           ? 'بحث وعمليات ePorner API v2 تحتاج سيرفر Java. '
-          : 'نتائج البحث تعمل، لكن استخراج رابط التشغيل المباشر يحتاج سيرفر Java مع yt-dlp. ';
+          : state.site === 'tmdb'
+            ? 'بحث TMDb يحتاج سيرفر Java مع TMDB_API_READ_ACCESS_TOKEN مضبوطًا في بيئة الخادم. '
+            : 'نتائج البحث تعمل، لكن استخراج رابط التشغيل المباشر يحتاج سيرفر Java مع yt-dlp. ';
     el.noteText.textContent = siteMsg + where;
   }
 
@@ -780,11 +832,15 @@
     el.results.innerHTML = items.map((item, index) => {
       const type = item.type || 'video';
       const isVideo = type === 'video';
+      const isTMDB = item.site === 'tmdb';
       const displayTitle = item.translation && item.translation.title ? item.translation.title : item.title;
-      const originalTitle = displayTitle !== item.title
-        ? '<span class="result-card__translation">العنوان الأصلي · ' + U.esc(item.title) + '</span>' : '';
+      const tmdbOriginalTitle = isTMDB && item.originalTitle && item.originalTitle !== displayTitle
+        ? '<span class="result-card__translation">العنوان الأصلي · ' + U.esc(item.originalTitle) + '</span>' : '';
+      const originalTitle = tmdbOriginalTitle || (displayTitle !== item.title
+        ? '<span class="result-card__translation">العنوان الأصلي · ' + U.esc(item.title) + '</span>' : '');
       const badge = isVideo ? duration(item.duration) : '';
-      const tag = type === 'channel' ? 'قناة' : type === 'playlist' ? 'قائمة تشغيل' : '';
+      const tag = type === 'channel' ? 'قناة' : type === 'playlist' ? 'قائمة تشغيل'
+        : type === 'movie' ? 'فيلم' : type === 'tv' ? 'مسلسل' : '';
       const thumb = item.thumb
         ? '<img class="result-card__img" src="' + U.esc(item.thumb) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">'
         : '<span class="result-card__thumb--placeholder">' + IC.html(type === 'channel' ? 'users' : type === 'playlist' ? 'playlist' : 'film', 36) + '</span>';
@@ -808,8 +864,17 @@
         if (item.quality && item.quality.vr) epornerTags.push('VR');
         if (item.quality && item.quality.fps > 0) epornerTags.push(item.quality.fps + ' fps');
       }
-      const extra = epornerTags.length ? '<span class="result-card__api-tags">' + epornerTags.map(tag =>
+      const tmdbTags = [];
+      if (isTMDB) {
+        const year = String(item.releaseDate || '').match(/^\d{4}/);
+        if (year) tmdbTags.push(year[0]);
+        if (item.rating > 0) tmdbTags.push('★ ' + item.rating.toFixed(1) + '/10');
+      }
+      const cardTags = isTMDB ? tmdbTags : epornerTags;
+      const extra = cardTags.length ? '<span class="result-card__api-tags">' + cardTags.map(tag =>
         '<span>' + U.esc(tag) + '</span>').join('') + '</span>' : '';
+      const overview = isTMDB && item.overview
+        ? '<span class="result-card__overview">' + U.esc(item.overview) + '</span>' : '';
       const entityActions = item.site === 'eporner' && ((item.categoryRefs || []).length || (item.performerRefs || []).length)
         ? '<div class="result-card__entity-actions">' +
         (item.categoryRefs || []).slice(0, 2).map((category, entityIndex) =>
@@ -817,9 +882,14 @@
         (item.performerRefs || []).slice(0, 2).map((person, entityIndex) =>
           '<button class="result-card__entity-chip result-card__entity-chip--performer" type="button" data-eporner-entity="performer" data-video-index="' + index + '" data-entity-index="' + entityIndex + '" aria-label="فتح ملف المؤدّي ' + U.esc(person.name) + '"><span>مؤدٍ</span><strong>' + U.esc(person.name) + '</strong></button>').join('') +
         '</div>' : '';
-      const action = isVideo ? 'تشغيل' : 'تصفّح';
+      const tmdbHref = isTMDB ? safeTmdbDetailsUrl(item.url) : '';
+      const action = isTMDB ? 'افتح تفاصيل TMDb' : isVideo ? 'تشغيل' : 'تصفّح';
+      const mainOpen = tmdbHref
+        ? '<a class="result-card__main result-card__main--external" href="' + U.esc(tmdbHref) + '" target="_blank" rel="noopener noreferrer" aria-label="' + action + ': ' + U.esc(displayTitle) + '">'
+        : '<button class="result-card__main" type="button" data-index="' + index + '" aria-label="' + action + ': ' + U.esc(displayTitle) + '">';
+      const mainClose = tmdbHref ? '</a>' : '</button>';
       return '<article class="result-card result-card--' + U.esc(type) + '">' +
-        '<button class="result-card__main" type="button" data-index="' + index + '" aria-label="' + action + ': ' + U.esc(displayTitle) + '">' +
+        mainOpen +
           '<span class="result-card__thumb">' + thumb +
             (badge ? '<span class="result-card__badge">' + badge + '</span>' : '') +
             (tag ? '<span class="result-card__type">' + tag + '</span>' : '') +
@@ -827,10 +897,10 @@
           '</span>' +
           '<span class="result-card__body">' +
             '<span class="result-card__title">' + U.esc(displayTitle) + '</span>' +
-            originalTitle + extra +
+            originalTitle + extra + overview +
             '<span class="result-card__meta">' + author + count + '</span>' +
           '</span>' +
-        '</button>' + channel + entityActions + heart +
+        mainClose + channel + entityActions + heart +
       '</article>';
     }).join('');
   }
@@ -868,7 +938,8 @@
   function renderChips() {
     const list = isAdultSource(state.site) ? [] : recent();
     const quick = state.site === 'youtube' ? QUICK_YT
-      : isAdultSource(state.site) ? [] : QUICK_DM;
+      : state.site === 'tmdb' ? QUICK_TMDB
+        : isAdultSource(state.site) ? [] : QUICK_DM;
     const terms = list.concat(quick.filter(v => list.indexOf(v) < 0)).slice(0, 8);
     el.chips.innerHTML = terms.map(term => {
       const isRecent = list.indexOf(term) >= 0;
@@ -886,7 +957,7 @@
       tab.setAttribute('aria-selected', String(on));
     });
     if (el.types) {
-      el.types.hidden = state.site === 'eporner';
+      el.types.hidden = state.site === 'eporner' || state.site === 'tmdb';
       el.types.querySelectorAll('[data-search-type]').forEach(tab => {
         const on = state.view === 'search' && tab.getAttribute('data-search-type') === state.searchType;
         tab.classList.toggle('is-active', on);
@@ -900,19 +971,29 @@
         tab.setAttribute('aria-selected', String(on));
       });
     }
+    if (el.tmdbTypes) {
+      el.tmdbTypes.hidden = state.site !== 'tmdb';
+      el.tmdbTypes.querySelectorAll('[data-tmdb-type]').forEach(tab => {
+        const on = tab.getAttribute('data-tmdb-type') === state.tmdbType;
+        tab.classList.toggle('is-active', on);
+        tab.setAttribute('aria-selected', String(on));
+      });
+    }
   }
 
-  const SITE_LABEL_AR = { youtube: 'يوتيوب', dailymotion: 'ديليموشن', pornflip: 'PornFlip · 18+', eporner: 'ePorner · 18+' };
-  const TYPE_LABEL_AR = { all: 'الكل', video: 'فيديوهات', channel: 'قنوات', playlist: 'قوائم التشغيل' };
+  const SITE_LABEL_AR = { youtube: 'يوتيوب', dailymotion: 'ديليموشن', pornflip: 'PornFlip · 18+', eporner: 'ePorner · 18+', tmdb: 'TMDb · أفلام ومسلسلات' };
+  const TYPE_LABEL_AR = { all: 'الكل', video: 'فيديوهات', channel: 'قنوات', playlist: 'قوائم التشغيل', movie: 'أفلام', tv: 'مسلسلات', multi: 'الكل' };
   function updateSearchPresentation() {
     const active = state.site === 'eporner';
     if (el.form) el.form.classList.toggle('eporner-search-form', active);
     if (el.input) el.input.placeholder = active
       ? 'ابحث عن فيديو أو فئة أو مؤدٍ…'
       : state.site === 'youtube' ? 'ابحث في يوتيوب…'
-        : state.site === 'pornflip' ? 'ابحث في PornFlip…' : 'ابحث في ديليموشن…';
+        : state.site === 'pornflip' ? 'ابحث في PornFlip…'
+          : state.site === 'tmdb' ? 'ابحث عن فيلم أو مسلسل في TMDb…' : 'ابحث في ديليموشن…';
     if (el.epornerConsent) el.epornerConsent.hidden = !active || state.adultConfirmed;
-    if (el.types) el.types.hidden = active;
+    if (el.tmdbAttribution) el.tmdbAttribution.hidden = state.site !== 'tmdb';
+    if (el.types) el.types.hidden = active || state.site === 'tmdb';
     if (!active && el.epornerEntityDialog) {
       if (typeof el.epornerEntityDialog.close === 'function') el.epornerEntityDialog.close();
       else el.epornerEntityDialog.removeAttribute('open');
@@ -1057,7 +1138,7 @@
   }
 
   function setSite(site, run) {
-    const nextSite = ['youtube', 'dailymotion', 'pornflip', 'eporner'].includes(site) ? site : 'dailymotion';
+    const nextSite = ['youtube', 'dailymotion', 'pornflip', 'eporner', 'tmdb'].includes(site) ? site : 'dailymotion';
     if (nextSite === state.site && !(isAdultSource(nextSite) && !state.adultConfirmed)) return;
     if (isAdultSource(nextSite) && !state.adultConfirmed) {
       if (!isAdultSource(state.site)) state.previousSite = state.site;
@@ -1117,6 +1198,26 @@
       el.emptyText.textContent = 'اكتب عبارة للبحث عن ' + (TYPE_LABEL_AR[state.searchType] || 'محتوى يوتيوب');
       status('');
     }
+  }
+
+  function setTmdbType(type, run) {
+    state.tmdbType = ['multi', 'movie', 'tv'].includes(type) ? type : 'multi';
+    state.view = 'search';
+    state.browse = null;
+    state.token++;
+    state.loading = false;
+    el.go.disabled = false;
+    renderTabs();
+    el.browseBar.hidden = true;
+    el.browseMore.hidden = true;
+    if (run && state.query.length >= 2) { runSearch(state.query); return; }
+    state.items = [];
+    state.viewItems = [];
+    el.results.innerHTML = '';
+    el.results.setAttribute('aria-busy', 'false');
+    el.empty.hidden = false;
+    el.emptyText.textContent = 'اكتب عبارة للبحث عن ' + (TYPE_LABEL_AR[state.tmdbType] || 'فيلم أو مسلسل');
+    status('');
   }
 
   async function showFavorites() {
@@ -1593,6 +1694,14 @@
     setSearchType(type, state.query.length >= 2);
   });
 
+  if (el.tmdbTypes) el.tmdbTypes.addEventListener('click', event => {
+    const tab = event.target.closest('[data-tmdb-type]');
+    if (!tab) return;
+    const type = tab.getAttribute('data-tmdb-type');
+    if (type === state.tmdbType && state.view === 'search') return;
+    setTmdbType(type, state.query.length >= 2);
+  });
+
   el.browseBack.addEventListener('click', backFromBrowse);
   el.browseLoadMore.addEventListener('click', () => {
     if (state.site === 'eporner' && !state.browse) loadMoreEporner();
@@ -1730,11 +1839,12 @@
 
   const params = new URLSearchParams(location.search);
   const requestedSite = params.get('site');
-  if (['youtube', 'dailymotion', 'pornflip', 'eporner'].includes(requestedSite)) {
+  if (['youtube', 'dailymotion', 'pornflip', 'eporner', 'tmdb'].includes(requestedSite)) {
     if (isAdultSource(requestedSite) && !isAdultSource(state.site)) state.previousSite = state.site;
     state.site = requestedSite;
   }
-  if (['all', 'video', 'channel', 'playlist'].includes(params.get('type'))) state.searchType = params.get('type');
+  if (state.site === 'tmdb' && ['multi', 'movie', 'tv'].includes(params.get('type'))) state.tmdbType = params.get('type');
+  else if (['all', 'video', 'channel', 'playlist'].includes(params.get('type'))) state.searchType = params.get('type');
   else if (state.site === 'youtube') state.searchType = 'all';
   if (state.site !== 'youtube' && ['channel', 'playlist'].includes(state.searchType)) state.searchType = 'video';
   updateSourceBadge();
@@ -1755,5 +1865,8 @@
   } else if (state.site === 'eporner') {
     el.empty.hidden = false;
     el.emptyText.textContent = 'ابحث عن فيديو، أو اختر فئة أو مؤدّيًا من الدليل.';
+  } else if (state.site === 'tmdb') {
+    el.empty.hidden = false;
+    el.emptyText.textContent = 'ابحث عن فيلم أو مسلسل لتبدأ.';
   }
 })();

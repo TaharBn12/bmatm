@@ -2,11 +2,14 @@ package com.watchtogether;
 
 import com.sun.net.httpserver.HttpExchange;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URLEncoder;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -22,8 +25,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * نقطة بحث في الفيديو: GET /api/search?q=كلمة&limit=18&site=dailymotion|youtube|pornflip
+ * نقطة بحث موحّدة: GET /api/search?q=كلمة&limit=18&site=dailymotion|youtube|pornflip|tmdb
  * ----------------------------------------------------------------------------------
+ *  • TMDb: بحث الأفلام والمسلسلات عبر API الرسمي؛ التوكن محفوظ على السيرفر فقط.
  *  • ديليموشن ويوتيوب: عبر yt-dlp. يُجلب بحث PornFlip من صفحة نتائج الموقع ويُحلّل
  *    HTML؛ لا يُفترض وجود API رسمي. يتطلب adult_confirmed=1 كإقرار ذاتي، لا كتحقق مستقل.
  *  • المصدر الأول: yt-dlp بمستخرج البحث dailymotion:search
@@ -46,6 +50,8 @@ public final class SearchResolver {
     private static final int DEFAULT_LIMIT = 18;
     private static final String SEARCH_HOST = "https://www.dailymotion.com/search/";
     private static final String API = "https://api.dailymotion.com/videos";
+    private static final String TMDB_API_ROOT = "https://api.themoviedb.org/3";
+    private static final int TMDB_MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
     private static final String FIELDS = "%(id)s\t%(title)s\t%(webpage_url)s\t%(duration)s\t%(channel)s\t%(channel_id)s\t%(channel_url)s\t%(thumbnail)s";
     private static final String YOUTUBE_FIELDS = "%(id)s\t%(title)s\t%(url)s\t%(webpage_url)s\t%(duration)s\t%(channel)s\t%(channel_id)s\t%(channel_url)s\t%(thumbnail)s\t%(thumbnails.0.url)s";
     private static final String THUMB = "https://www.dailymotion.com/thumbnail/video/";
@@ -76,6 +82,11 @@ public final class SearchResolver {
         private PornFlipSearchException(String message) { super(message); }
     }
 
+    private static final class TmdbSearchException extends IOException {
+        final int status;
+        TmdbSearchException(int status, String message) { super(message); this.status = status; }
+    }
+
     private static final Semaphore SLOTS = new Semaphore(2);
     private static long windowStart = System.currentTimeMillis();
     private static int requests;
@@ -103,6 +114,7 @@ public final class SearchResolver {
             boolean kick = site.equals("kick");
             boolean twitch = site.equals("twitch") || site.equals("تويتش");
             boolean pornflip = site.equals("pornflip") || site.equals("بورن فليب");
+            boolean tmdb = site.equals("tmdb") || site.equals("themoviedb");
             if (pornflip && !"1".equals(query.get("adult_confirmed"))) {
                 status = 403;
                 throw new IllegalArgumentException("تأكيد 18+ مطلوب قبل البحث في PornFlip");
@@ -112,11 +124,17 @@ public final class SearchResolver {
             if (!(youtube && !browse.isEmpty()) && term.length() < 2) {
                 status = 400; throw new IllegalArgumentException("اكتب كلمة بحث من حرفين على الأقل");
             }
+            String searchType = youtube ? String.valueOf(query.getOrDefault("type", "video")).trim().toLowerCase()
+                    : tmdb ? String.valueOf(query.getOrDefault("type", "multi")).trim().toLowerCase() : "video";
+            if (tmdb && !Arrays.asList("multi", "movie", "tv").contains(searchType)) {
+                status = 400; throw new IllegalArgumentException("نوع بحث TMDb يجب أن يكون multi أو movie أو tv");
+            }
             if (!permit()) { status = 429; throw new IllegalArgumentException("تم تجاوز حدّ البحث؛ انتظر قليلاً"); }
             acquired = SLOTS.tryAcquire();
             if (!acquired) { status = 429; throw new IllegalArgumentException("الخدمة مشغولة؛ أعد المحاولة بعد قليل"); }
 
-            String resolvedSite = youtube ? "youtube" : tiktok ? "tiktok" : kick ? "kick" : twitch ? "twitch" : pornflip ? "pornflip" : "dailymotion";
+            String resolvedSite = youtube ? "youtube" : tiktok ? "tiktok" : kick ? "kick" : twitch ? "twitch"
+                    : pornflip ? "pornflip" : tmdb ? "tmdb" : "dailymotion";
             if (youtube && !browse.isEmpty()) {
                 int offset = intParam(query.get("offset"), 0, 0, 10000);
                 Map<String, Object> page = youtubeBrowse(browse, query.get("url"), offset, limit);
@@ -125,10 +143,12 @@ public final class SearchResolver {
                 result.put("source", "yt-dlp");
                 result.putAll(page);
             } else {
-                String searchType = youtube ? String.valueOf(query.getOrDefault("type", "video")).trim().toLowerCase() : "video";
                 List<Map<String, Object>> items;
                 String source = "yt-dlp";
-                if (youtube) {
+                if (tmdb) {
+                    items = tmdbSearch(term, limit, searchType);
+                    source = "tmdb";
+                } else if (youtube) {
                     items = youtubeSearch(term, limit, searchType);
                 } else if (pornflip) {
                     items = viaPornFlipSearch(term, limit);
@@ -136,16 +156,16 @@ public final class SearchResolver {
                 } else {
                     items = viaYtDlp(term, limit, false, tiktok, kick, twitch);
                 }
-                if (items.isEmpty() && !youtube && !tiktok && !kick && !twitch && !pornflip) {
+                if (items.isEmpty() && !youtube && !tiktok && !kick && !twitch && !pornflip && !tmdb) {
                     items = viaApi(term, limit);
                     source = "dailymotion-api";
-                } else if (!items.isEmpty() && !youtube && !tiktok && !kick && !twitch && !pornflip) {
+                } else if (!items.isEmpty() && !youtube && !tiktok && !kick && !twitch && !pornflip && !tmdb) {
                     enrich(items);
                 }
                 result.put("query", term);
                 result.put("site", resolvedSite);
-                result.put("searchType", youtube ? searchType : "video");
-                result.put("source", items.isEmpty() && (youtube || tiktok || kick || twitch || pornflip) ? "none" : source);
+                result.put("searchType", youtube || tmdb ? searchType : "video");
+                result.put("source", items.isEmpty() && (youtube || tiktok || kick || twitch || pornflip || tmdb) ? "none" : source);
                 result.put("count", items.size());
                 result.put("items", items);
             }
@@ -156,6 +176,11 @@ public final class SearchResolver {
             result.put("items", Collections.emptyList());
         } catch (PornFlipSearchException e) {
             status = 502;
+            result.clear();
+            result.put("error", e.getMessage());
+            result.put("items", Collections.emptyList());
+        } catch (TmdbSearchException e) {
+            status = e.status;
             result.clear();
             result.put("error", e.getMessage());
             result.put("items", Collections.emptyList());
@@ -231,6 +256,115 @@ public final class SearchResolver {
         } finally {
             if (p != null && p.isAlive()) p.destroyForcibly();
             if (out != null) { try { Files.deleteIfExists(out); } catch (IOException ignored) { } }
+        }
+    }
+
+    /** TMDb search is proxied by Java so the read-access token never reaches the browser. */
+    private static List<Map<String, Object>> tmdbSearch(String term, int limit, String type) throws TmdbSearchException {
+        String token = System.getenv("TMDB_API_READ_ACCESS_TOKEN");
+        if (token == null || token.trim().isEmpty())
+            throw new TmdbSearchException(503, "TMDb غير مفعّل: اضبط TMDB_API_READ_ACCESS_TOKEN في بيئة سيرفر Java.");
+        token = token.trim();
+        if (token.length() > 16384 || !token.matches("[A-Za-z0-9._~-]+"))
+            throw new TmdbSearchException(503, "قيمة TMDB_API_READ_ACCESS_TOKEN غير صالحة.");
+
+        String endpoint = "multi".equals(type) ? "multi" : type;
+        String address = TMDB_API_ROOT + "/search/" + endpoint + "?query=" + enc(term)
+                + "&include_adult=false&language=ar-SA&page=1";
+        HttpURLConnection connection = null;
+        try {
+            URL url = new URL(address);
+            if (!"https".equalsIgnoreCase(url.getProtocol()) || !"api.themoviedb.org".equalsIgnoreCase(url.getHost()))
+                throw new IOException("Invalid TMDb API host");
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setRequestMethod("GET");
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(8000);
+            connection.setReadTimeout(12000);
+            connection.setRequestProperty("Authorization", "Bearer " + token);
+            connection.setRequestProperty("Accept", "application/json");
+            connection.setRequestProperty("User-Agent", "WatchTogether/1.0");
+
+            int status = connection.getResponseCode();
+            if (status == 401 || status == 403)
+                throw new TmdbSearchException(503, "رفضت TMDb اعتماد API؛ تحقق من TMDB_API_READ_ACCESS_TOKEN.");
+            if (status == 429)
+                throw new TmdbSearchException(429, "تجاوز حد طلبات TMDb؛ انتظر قليلًا ثم أعد المحاولة.");
+            if (status < 200 || status >= 300)
+                throw new TmdbSearchException(502, "أعادت TMDb استجابة HTTP " + status + ".");
+
+            long length = connection.getContentLengthLong();
+            if (length > TMDB_MAX_RESPONSE_BYTES) throw new IOException("TMDb response is too large");
+            byte[] bytes = readTmdbResponse(connection.getInputStream(), TMDB_MAX_RESPONSE_BYTES);
+            Map<String, Object> payload = Json.parseObject(new String(bytes, StandardCharsets.UTF_8));
+            if (payload == null || !(payload.get("results") instanceof List))
+                throw new TmdbSearchException(502, "استجابة بحث TMDb غير مفهومة.");
+
+            List<Map<String, Object>> items = new ArrayList<>();
+            for (Object value : (List<?>) payload.get("results")) {
+                if (!(value instanceof Map)) continue;
+                Map<?, ?> row = (Map<?, ?>) value;
+                String mediaType = "multi".equals(type) ? tmdbText(row.get("media_type")) : type;
+                if (!"movie".equals(mediaType) && !"tv".equals(mediaType)) continue; // لا نعرض نتائج الأشخاص.
+                Object rawId = row.get("id");
+                if (!(rawId instanceof Number)) continue;
+                double numericId = ((Number) rawId).doubleValue();
+                if (!Double.isFinite(numericId) || numericId < 1 || numericId > 9999999999d || numericId != Math.floor(numericId)) continue;
+                String id = Long.toString((long) numericId);
+                String title = tmdbText(row.get("movie".equals(mediaType) ? "title" : "name"));
+                if (title.isEmpty()) continue;
+                if (title.length() > 240) title = title.substring(0, 240);
+                String originalTitle = tmdbText(row.get("movie".equals(mediaType) ? "original_title" : "original_name"));
+                if (originalTitle.length() > 240) originalTitle = originalTitle.substring(0, 240);
+                String releaseDate = tmdbText(row.get("movie".equals(mediaType) ? "release_date" : "first_air_date"));
+                if (!releaseDate.matches("^\\d{4}(?:-\\d{2}-\\d{2})?$")) releaseDate = "";
+                String overview = tmdbText(row.get("overview"));
+                if (overview.length() > 600) overview = overview.substring(0, 600);
+                String poster = tmdbText(row.get("poster_path"));
+                if (!poster.matches("^/[A-Za-z0-9_-]{1,120}\\.(?i:jpg|jpeg|png|webp)$")) poster = "";
+                Object rawRating = row.get("vote_average");
+                double rating = rawRating instanceof Number ? ((Number) rawRating).doubleValue() : 0;
+                if (!Double.isFinite(rating) || rating < 0 || rating > 10) rating = 0;
+
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("id", id);
+                item.put("type", mediaType);
+                item.put("site", "tmdb");
+                item.put("title", title);
+                item.put("originalTitle", originalTitle);
+                item.put("url", "https://www.themoviedb.org/" + mediaType + "/" + id);
+                item.put("thumb", poster);
+                item.put("releaseDate", releaseDate);
+                item.put("rating", rating);
+                item.put("overview", overview);
+                items.add(item);
+                if (items.size() >= limit) break;
+            }
+            return items;
+        } catch (TmdbSearchException error) {
+            throw error;
+        } catch (Exception error) {
+            throw new TmdbSearchException(502, "تعذّر الاتصال بواجهة TMDb حالياً.");
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private static String tmdbText(Object value) {
+        return value == null ? "" : clean(String.valueOf(value));
+    }
+
+    private static byte[] readTmdbResponse(InputStream input, int max) throws IOException {
+        try (InputStream in = input; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[8192];
+            int total = 0;
+            int count;
+            while ((count = in.read(buffer)) != -1) {
+                total += count;
+                if (total > max) throw new IOException("TMDb response is too large");
+                out.write(buffer, 0, count);
+            }
+            return out.toByteArray();
         }
     }
 
