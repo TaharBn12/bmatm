@@ -107,6 +107,35 @@
   color: #141006;
 }
 
+.tmdb-attribution {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin: -3px 0 13px;
+  color: var(--muted-2);
+  font-size: 10px;
+  line-height: 1.5;
+}
+.tmdb-attribution[hidden] { display: none !important; }
+.tmdb-attribution__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text);
+  text-decoration: none;
+}
+.tmdb-attribution__brand strong {
+  padding: 3px 7px;
+  border-radius: 5px;
+  background: #01b4e4;
+  color: #032541;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: .02em;
+}
+.tmdb-attribution__brand:hover span { text-decoration: underline; }
+
 /* ---------- نموذج البحث ---------- */
 .search-form {
   display: flex;
@@ -344,6 +373,17 @@
   display: -webkit-box;
   -webkit-line-clamp: 2;
   line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.result-card__overview {
+  display: -webkit-box;
+  color: var(--muted-2);
+  font-size: 10px;
+  line-height: 1.65;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
@@ -720,10 +760,13 @@
   color: inherit;
   font: inherit;
   text-align: start;
+  text-decoration: none;
   cursor: pointer;
 }
 .result-card__main:focus-visible { outline: 2px solid var(--brand); outline-offset: -3px; }
 .result-card__main .result-card__thumb { width: 100%; }
+.result-card--movie .result-card__thumb,
+.result-card--tv .result-card__thumb { aspect-ratio: 2 / 3; }
 .result-card__favorite {
   position: absolute;
   z-index: 2;

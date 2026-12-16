@@ -18,7 +18,9 @@
 
 **كيف تعرف أن المفتاح سري؟** اسمه أو وصفه يقول `secret` / `service_role` / `private`،
 أو أن اللوحة تُظهره مرة واحدة عند الإنشاء وتقول «لن تراه مرة أخرى».
-وسّع أي مفتاح سرّي ظهر في صورة أو محادثة أو commit = **اعتبره مسروقاً وبدّله**.
+أي مفتاح سرّي ظهر في صورة أو محادثة أو commit = **اعتبره مسروقاً وبدّله**.
+
+**TMDb (اختياري):** `TMDB_API_READ_ACCESS_TOKEN` اعتماد سري لبحث الأفلام والمسلسلات، وليس لعرض بيانات الحساب. ضعه فقط في بيئة خادم Java (Render: Environment)، ولا تضفه إلى `config.js` أو HTML أو Git. راجع [`tmdb-search.md`](tmdb-search.md) للتفاصيل.
 
 ---
 
@@ -199,6 +201,7 @@ node tools/turn/check.mjs https://your-endpoint.example/turn --origin https://yo
 | 7 | مفتاح عام للبوابة `pk_…` | لوحة البوابة | `config.js` (عند التنفيذ) | ✅ |
 | 8 | `sk_…` / `whsec_…` | لوحة البوابة | Secrets على الخادم | ❌ |
 | 9 | كلمة مرور DB / JWT secret | Supabase | اللوحة فقط | ❌ |
+| 10 | `TMDB_API_READ_ACCESS_TOKEN` (اختياري) | TMDb API settings | بيئة خادم Java / Render | ❌ |
 
 ---
 

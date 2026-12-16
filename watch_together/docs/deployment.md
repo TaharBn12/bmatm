@@ -51,6 +51,8 @@ export WT_SUPABASE_ANON_KEY="<publishable-or-anon-key>"
 ```
 عند تعذّر التحقق يبقى دخول الغرفة متاحاً، لكن يُحسب الاتصال منفرداً بدلاً من الوثوق بمعرّف حساب يرسله المتصفح.
 
+**بحث الأفلام والمسلسلات في TMDb (اختياري):** أضف `TMDB_API_READ_ACCESS_TOKEN` إلى متغيرات بيئة خدمة Render ثم أعد تشغيلها. لا تضع التوكن في ملفات الموقع أو المستودع. خطوات الإعداد والاختبار في [`tmdb-search.md`](tmdb-search.md).
+
 اجعله يعمل دائماً:
 ```bash
 # systemd: /etc/systemd/system/watchtogether.service

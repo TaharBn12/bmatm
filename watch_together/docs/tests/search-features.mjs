@@ -21,9 +21,10 @@ function prepareSearchDom(env) {
     documentStub.body.appendChild(node);
   }
   byId.get('searchSources').innerHTML = '<button data-site="dailymotion"></button><button data-site="youtube"></button>' +
-    '<button data-site="pornflip"></button><button data-site="eporner"></button>';
+    '<button data-site="pornflip"></button><button data-site="eporner"></button><button data-site="tmdb"></button>';
   byId.get('searchTypes').innerHTML = '<button data-search-type="all"></button><button data-search-type="video"></button>' +
     '<button data-search-type="channel"></button><button data-search-type="playlist"></button><button data-search-view="favorites"></button>';
+  byId.get('tmdbTypes').innerHTML = '<button data-tmdb-type="multi"></button><button data-tmdb-type="movie"></button><button data-tmdb-type="tv"></button>';
   return html;
 }
 
@@ -77,6 +78,17 @@ const epornerVideoTwo = {
   default_thumb: { src: 'https://static-ca-cdn.eporner.com/thumbs/sample-2.jpg' },
   length_sec: 88, views: 4321
 };
+const tmdbMovie = {
+  id: 123, type: 'movie', site: 'tmdb', title: 'Dune & Part Two', originalTitle: 'Dune: Part Two',
+  url: 'https://attacker.example/movie/123', thumb: '/1abc123.jpg', releaseDate: '2024-03-01',
+  rating: 8.2, overview: 'A <desert> story & more.'
+};
+const tmdbTv = {
+  id: 456, type: 'tv', site: 'tmdb', title: 'مسلسل الاختبار', originalTitle: 'Test Series',
+  url: 'https://attacker.example/tv/456', thumb: '/tv-cover.webp', releaseDate: '2022-10-10',
+  rating: 7.4, overview: 'وصف المسلسل.'
+};
+const tmdbPerson = { id: 789, type: 'person', site: 'tmdb', title: 'شخص اختبار', url: 'https://attacker.example/person/789' };
 const jsonResponse = value => ({ ok: true, status: 200, text: async () => JSON.stringify(value) });
 const fetch = async input => {
   const url = new URL(input, sandbox.location.origin);
@@ -98,6 +110,11 @@ const fetch = async input => {
   if (url.pathname.endsWith('/api/search')) {
     const site = url.searchParams.get('site');
     if (site === 'pornflip') return jsonResponse({ items: [adultVideo], source: 'pornflip-html', count: 1 });
+    if (site === 'tmdb') {
+      const type = url.searchParams.get('type') || 'multi';
+      const items = type === 'movie' ? [tmdbMovie] : type === 'tv' ? [tmdbTv] : [tmdbMovie, tmdbTv, tmdbPerson];
+      return jsonResponse({ items, source: 'tmdb', count: items.length });
+    }
     const type = url.searchParams.get('type') || 'all';
     const items = type === 'playlist' ? [playlist] : type === 'channel' ? [channel] : [video, channel, playlist];
     return jsonResponse({ items, source: 'yt-dlp', count: items.length });
@@ -230,6 +247,49 @@ try {
   assert.ok(calls.some(url => url.searchParams.get('browse') === 'playlist' &&
     url.searchParams.get('url') === playlist.url), 'playlist result opens its contents');
   assert.equal(byId.get('browseBar').hidden, false);
+
+  // TMDb cards are metadata links, not playable videos; their detail URLs are reconstructed on the official host.
+  click(byId.get('searchSources'), '[data-site="tmdb"]');
+  await wait(25);
+  assert.equal(byId.get('tmdbTypes').hidden, false, 'TMDb exposes its movie/TV type filters');
+  assert.equal(byId.get('searchTypes').hidden, true, 'video-only filters and favorites are hidden for TMDb metadata');
+  assert.equal(byId.get('tmdbAttribution').hidden, false, 'TMDb attribution is visible only for this source');
+  input.value = 'Dune';
+  byId.get('searchForm').dispatch('submit', { preventDefault() { } });
+  await wait(25);
+  const tmdbCall = calls.filter(url => url.searchParams.get('site') === 'tmdb').at(-1);
+  assert.ok(tmdbCall && tmdbCall.searchParams.get('q') === 'Dune' && tmdbCall.searchParams.get('type') === 'multi',
+    'the default TMDb search requests mixed film and television results');
+  let tmdbMarkup = byId.get('results').innerHTML;
+  assert.match(tmdbMarkup, /result-card--movie/);
+  assert.match(tmdbMarkup, /result-card--tv/);
+  assert.match(tmdbMarkup, /https:\/\/www\.themoviedb\.org\/movie\/123/,
+    'the movie detail URL is rebuilt on the official TMDb domain rather than trusting upstream URLs');
+  assert.match(tmdbMarkup, /https:\/\/www\.themoviedb\.org\/tv\/456/);
+  assert.match(tmdbMarkup, /image\.tmdb\.org\/t\/p\/w500\/1abc123\.jpg/);
+  assert.match(tmdbMarkup, /Dune: Part Two/);
+  assert.match(tmdbMarkup, /2024/);
+  assert.match(tmdbMarkup, /8\.2/);
+  assert.match(tmdbMarkup, /A &lt;desert&gt; story &amp; more\./, 'TMDb overviews are escaped before rendering');
+  assert.match(tmdbMarkup, /target="_blank" rel="noopener noreferrer"/);
+  assert.doesNotMatch(tmdbMarkup, /attacker\.example|data-favorite-index|data-index=/,
+    'TMDb cards neither accept unsafe URLs nor pretend to be playable/favoritable videos');
+  assert.equal(byId.get('searchStatus').textContent.includes('TMDb API'), true);
+
+  click(byId.get('tmdbTypes'), '[data-tmdb-type="movie"]');
+  await wait(25);
+  assert.ok(calls.some(url => url.searchParams.get('site') === 'tmdb' && url.searchParams.get('type') === 'movie'),
+    'the movies filter sends the movie search type to the proxy');
+  tmdbMarkup = byId.get('results').innerHTML;
+  assert.match(tmdbMarkup, /Dune &amp; Part Two/);
+  assert.doesNotMatch(tmdbMarkup, /result-card--tv/);
+
+  click(byId.get('tmdbTypes'), '[data-tmdb-type="tv"]');
+  await wait(25);
+  assert.ok(calls.some(url => url.searchParams.get('site') === 'tmdb' && url.searchParams.get('type') === 'tv'),
+    'the television filter sends the TV search type to the proxy');
+  assert.match(byId.get('results').innerHTML, /مسلسل الاختبار/);
+  assert.doesNotMatch(byId.get('results').innerHTML, /result-card--movie/);
 
   // PornFlip must not make a request or load thumbnails until the user explicitly confirms 18+.
   click(byId.get('searchSources'), '[data-site="pornflip"]');
@@ -366,6 +426,30 @@ try {
   guardedEnv.dispose();
 
   const javaSearch = fs.readFileSync(new URL('../../java-server/src/com/watchtogether/SearchResolver.java', import.meta.url), 'utf8');
+  assert.ok(javaSearch.includes('TMDB_API_ROOT = "https://api.themoviedb.org/3"'),
+    'TMDb searches use a fixed official API host');
+  assert.match(javaSearch, /System\.getenv\("TMDB_API_READ_ACCESS_TOKEN"\)/,
+    'the API Read Access Token is read only from the Java server environment');
+  assert.match(javaSearch, /setRequestProperty\("Authorization", "Bearer " \+ token\)/,
+    'the token is sent using the authorization header, never a query parameter');
+  assert.match(javaSearch, /include_adult=false&language=ar-SA/,
+    'TMDb requests exclude adult results and request Arabic metadata');
+  assert.match(javaSearch, /Arrays\.asList\("multi", "movie", "tv"\)/,
+    'only the supported movie, TV, and mixed search types are accepted');
+  assert.match(javaSearch, /!"movie"\.equals\(mediaType\) && !"tv"\.equals\(mediaType\)/,
+    'mixed search results exclude person results');
+  const renderYaml = fs.readFileSync(new URL('../../../render.yaml', import.meta.url), 'utf8');
+  assert.match(renderYaml, /key: TMDB_API_READ_ACCESS_TOKEN[\s\S]*?sync: false/,
+    'Render asks for the optional token without storing it in source control');
+  const deploymentGuide = fs.readFileSync(new URL('../../docs/tmdb-search.md', import.meta.url), 'utf8');
+  assert.match(deploymentGuide, /\/3\/account[\s\S]*\/3\/search\/multi/,
+    'documentation clarifies that account details and movie search use different API endpoints');
+  const credentialsGuide = fs.readFileSync(new URL('../../docs/credentials.md', import.meta.url), 'utf8');
+  assert.match(credentialsGuide, /TMDB_API_READ_ACCESS_TOKEN[\s\S]*?بيئة خادم Java/,
+    'credential documentation keeps the TMDb token on the Java server');
+  const frontendConfig = fs.readFileSync(new URL('../../assets/js/config.js', import.meta.url), 'utf8');
+  assert.doesNotMatch(frontendConfig, /TMDB_API_READ_ACCESS_TOKEN/,
+    'the TMDb access token is not exposed in the public frontend config');
   assert.match(javaSearch, /pornflip && !"1"\.equals\(query\.get\("adult_confirmed"\)\)/,
     'Java API also requires explicit adult confirmation before fetching results');
   assert.ok(javaSearch.includes('items = viaPornFlipSearch(term, limit);'),
