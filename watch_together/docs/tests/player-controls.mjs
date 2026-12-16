@@ -42,9 +42,12 @@ for (const id of ['centerPlayBtn', 'volRange', 'muteBtn', 'curTime', 'durTime', 
   assert.ok(!html.includes(`id="${id}"`), `${id} is not part of the room UI`);
 }
 assert.match(js, /if \(el\.playPause\) el\.playPause\.addEventListener\('click', togglePlay\)/);
+assert.match(js, /el\.stage\.addEventListener\('pointermove', pokeVideoUI\)/,
+  'pointer movement over the stage reveals controls and restarts the hide timer');
 assert.match(js, /if \(el\.clickLayer\)\s*\{[\s\S]*?el\.clickLayer\.addEventListener\('click'/);
 assert.match(js, /const PLAYER_UI_HIDE_DELAY_MS = 3000/);
-assert.match(js, /classList\.add\('is-ui-hidden'\)/);
+assert.match(js, /setPlayerUIHidden\(true\)/,
+  'all room-owned playback controls hide together after the delay');
 assert.match(js, /d\.type === 'buffering'[\s\S]*?showVideoUI\(\)/);
 assert.match(js, /function correctPlaybackDrift\(\)/);
 assert.match(js, /hardSeekCooldownMs/);
@@ -67,8 +70,10 @@ assert.match(html, /assets\/js\/config\.js\?v=3\.8\.6/,
   'expose the updated room build');
 assert.match(html, /assets\/js\/player\.js\?v=3\.2\.0/,
   'cache-bust the native fullscreen player change');
-assert.match(html, /assets\/js\/room\.js\?v=3\.8\.12/,
-  'cache-bust the room fullscreen change');
+assert.match(html, /assets\/js\/room\.js\?v=3\.8\.13/,
+  'cache-bust the room player auto-hide change');
+assert.match(html, /assets\/css\/app\.css\?v=4\.14\.0/,
+  'cache-bust the room control auto-hide styles');
 assert.match(js, /player\._nativeFullscreenVideo !== player\._video/,
   'room access updates do not hide controls while the iOS native player is open');
 assert.match(js, /player\._video\.controls = false/);
@@ -86,6 +91,8 @@ assert.match(css, /\.room-body \.player \.vcenter\s*\{[^}]*left:\s*50%[^}]*top:\
   'the site-owned play/pause button is centered on the video');
 assert.match(css, /\.room-body \.player\.is-ui-hidden \.vcenter\s*\{[^}]*opacity:\s*0[^}]*visibility:\s*hidden[^}]*pointer-events:\s*none/s,
   'the central control is fully hidden and cannot intercept taps while playback continues');
+assert.match(css, /\.room-body \.player\.is-ui-hidden \.video-fullscreen\s*,[\s\S]*?\.room-body \.stage\.is-ui-hidden \.ctrlbar\.vcontrols\s*\{[^}]*opacity:\s*0[^}]*visibility:\s*hidden[^}]*pointer-events:\s*none/s,
+  'fullscreen and seeking controls hide together without intercepting pointer input');
 assert.match(css, /\.room-body \.vc__progress \.progress__bar\s*\{[^}]*direction:\s*ltr/);
 assert.match(css, /\.progress__bar\s*\{[^}]*touch-action:\s*none/s, 'touch scrubbing does not scroll the page');
 assert.match(css, /\.player\.is-embed \.vclicklayer \{ display: none; \}/, 'external embeds still receive their own controls');
