@@ -43,6 +43,9 @@
   }
 
   const S = { IDLE: 0, LOADING: 1, READY: 2, ERROR: 3 };
+  const YOUTUBE_QUALITY_LEVELS = new Set([
+    'default', 'tiny', 'small', 'medium', 'large', 'hd720', 'hd1080', 'hd1440', 'hd2160', 'hd2880', 'hd4320', 'highres'
+  ]);
 
   /** @param {object} opts { onReady, onStateChange, onTime, onEvent(type) } */
   function UnifiedPlayer(container, opts) {
@@ -528,6 +531,32 @@
     } catch (e) { }
   };
   UnifiedPlayer.prototype.isMuted = function () { return this._muted; };
+  UnifiedPlayer.prototype.getAvailableQualityLevels = function () {
+    try {
+      if (this.kind !== 'youtube' || !this._yt || typeof this._yt.getAvailableQualityLevels !== 'function') return [];
+      const levels = this._yt.getAvailableQualityLevels();
+      return Array.isArray(levels)
+        ? Array.from(new Set(levels.filter(level => typeof level === 'string' && YOUTUBE_QUALITY_LEVELS.has(level) && level !== 'default')))
+        : [];
+    } catch (error) { return []; }
+  };
+  UnifiedPlayer.prototype.getPlaybackQuality = function () {
+    try {
+      if (this.kind === 'youtube' && this._yt && typeof this._yt.getPlaybackQuality === 'function')
+        return String(this._yt.getPlaybackQuality() || 'default');
+    } catch (error) { }
+    return 'default';
+  };
+  UnifiedPlayer.prototype.setPlaybackQuality = function (quality) {
+    const requested = String(quality || '');
+    try {
+      if (this.kind !== 'youtube' || !this._yt || typeof this._yt.setPlaybackQuality !== 'function' ||
+          !YOUTUBE_QUALITY_LEVELS.has(requested)) return false;
+      /* YouTube treats this as a suggestion and may override it for bandwidth/device constraints. */
+      this._yt.setPlaybackQuality(requested);
+      return true;
+    } catch (error) { return false; }
+  };
   UnifiedPlayer.prototype.setVolume = function (v) {
     try {
       if (this._yt && this._yt.setVolume) this._yt.setVolume(Math.round(U.clamp(v, 0, 1) * 100));

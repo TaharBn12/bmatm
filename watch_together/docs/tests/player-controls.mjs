@@ -1,4 +1,4 @@
-/* Current room UI contract: site-owned center play/pause, seek bar, and separate fullscreen button. */
+/* Room UI contract: site-owned play/pause and seek bar, plus quality selection for iPhone YouTube. */
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 const read = file => readFile(new URL('../../' + file, import.meta.url), 'utf8');
@@ -69,20 +69,31 @@ assert.match(js, /seekTo\(sec\) \{ return seekToPosition\(sec\); \}/);
 assert.match(js, /if \(el\.videoFullscreen\) el\.videoFullscreen\.addEventListener/);
 assert.match(js, /isIOSDevice\(\)[\s\S]*?enterNativeFullscreen/);
 assert.match(js, /document\.exitFullscreen/);
-assert.match(js, /nativeIOSPlayer = isIOSDevice\(\) && \['file', 'hls', 'youtube'\]\.includes\(parsed\.kind\)/,
-  'iPhone uses the platform player for video, HLS, and YouTube sources');
+assert.match(js, /nativeIOSPlayer = isIOSDevice\(\) && \['file', 'hls'\]\.includes\(parsed\.kind\)/,
+  'iPhone uses Safari native controls for direct video and HLS sources');
+assert.match(js, /iosYoutubeControls = isIOSDevice\(\) && parsed\.kind === 'youtube'/,
+  'iPhone YouTube uses a minimal room-owned control set instead of inaccessible iframe controls');
 assert.match(js, /el\.ctrlbar\.hidden = hideSiteControls/);
 assert.match(js, /el\.playPause\.hidden = parsed\.kind === 'embed' \|\| nativeIOSPlayer/);
 assert.match(js, /el\.videoFullscreen\.hidden = nativeIOSPlayer/);
+assert.match(js, /const preferNativeVideoFullscreen = !iosYoutubeControls && \(isIOSDevice\(\) \|\|/,
+  'iPhone YouTube fullscreen targets the room stage so its custom controls stay available');
+assert.match(js, /if \(iosYoutubeControls\) \{\s*setAppFullscreen\(true\)/,
+  'CSS fullscreen remains a zoom fallback for YouTube when the browser rejects stage fullscreen');
 assert.match(js, /player\.load\(parsed, \{ autoplay: false, controls: nativeIOSPlayer \}\)/);
+assert.match(js, /player\.setPlaybackQuality\(quality\)/,
+  'the iPhone YouTube selector requests the selected quality from the official iframe player');
+assert.match(js, /youtubeQualityControl: \$\('youtubeQualityControl'\), youtubeQualitySelect: \$\('youtubeQualitySelect'\)/);
 assert.match(html, /assets\/js\/config\.js\?v=3\.8\.6/,
   'expose the updated room build');
-assert.match(html, /assets\/js\/player\.js\?v=3\.2\.1/,
-  'cache-bust Safari inline-control attributes');
-assert.match(html, /assets\/js\/room\.js\?v=3\.8\.16/,
-  'cache-bust the iOS inline native controls change');
-assert.match(html, /assets\/css\/app\.css\?v=4\.14\.2/,
-  'retain the room styles that pass interaction to iOS native controls');
+assert.match(html, /assets\/js\/player\.js\?v=3\.2\.2/,
+  'cache-bust the YouTube quality API methods');
+assert.match(html, /assets\/js\/room\.js\?v=3\.8\.18/,
+  'cache-bust the iPhone YouTube fullscreen control');
+assert.match(html, /assets\/css\/app\.css\?v=4\.14\.3/,
+  'cache-bust the YouTube quality control styles');
+assert.match(html, /id="youtubeQualityControl"[^>]*hidden[\s\S]*?id="youtubeQualitySelect"[^>]*aria-label="جودة فيديو يوتيوب"/,
+  'the optional accessible quality selector exists beside the seek bar');
 assert.match(js, /videoFullscreenActive[\s\S]*?webkitDisplayingFullscreen === true/,
   'room access updates preserve native controls while iOS fullscreen is active');
 assert.match(js, /const nativeControlsEnabled = !locked && nativeIOSPlayer/);
@@ -93,6 +104,11 @@ assert.match(js, /progressDragging[\s\S]*?progressPreview[\s\S]*?seekToPosition/
 assert.doesNotMatch(js, /function skip\(/, 'seeking is handled by the custom accessible progress slider');
 assert.match(playerJs, /controls: opts\.controls === false \? 0 : 1/);
 assert.match(playerJs, /fs: opts\.controls === false \? 0 : 1/);
+assert.match(playerJs, /UnifiedPlayer\.prototype\.getAvailableQualityLevels/);
+assert.match(playerJs, /UnifiedPlayer\.prototype\.setPlaybackQuality/,
+  'quality changes are requested through the official YouTube IFrame API');
+assert.match(playerJs, /YOUTUBE_QUALITY_LEVELS\.has\(requested\)/,
+  'quality requests are restricted to known YouTube quality levels');
 assert.match(playerJs, /v\.setAttribute\('webkit-playsinline', ''\)/,
   'iOS keeps direct video inline while showing Safari controls');
 assert.match(playerJs, /if \(v\.controls\) v\.setAttribute\('controls', ''\)/,
@@ -109,6 +125,9 @@ assert.match(css, /\.room-body \.player\.is-ui-hidden \.vcenter\s*\{[^}]*opacity
 assert.match(css, /\.room-body \.player\.is-ui-hidden \.video-fullscreen\s*,[\s\S]*?\.room-body \.stage\.is-ui-hidden \.ctrlbar\.vcontrols\s*\{[^}]*opacity:\s*0[^}]*visibility:\s*hidden[^}]*pointer-events:\s*none/s,
   'fullscreen and seeking controls hide together without intercepting pointer input');
 assert.match(css, /\.room-body \.vc__progress \.progress__bar\s*\{[^}]*direction:\s*ltr/);
+assert.match(css, /\.room-body \.youtube-quality select\s*\{[^}]*min-width:/s,
+  'the quality chooser fits alongside the seek bar on a phone');
+assert.match(css, /\.room-body \.youtube-quality\[hidden\] \{ display: none !important; \}/);
 assert.match(css, /\.progress__bar\s*\{[^}]*touch-action:\s*none/s, 'touch scrubbing does not scroll the page');
 assert.match(css, /\.player\.is-embed \.vclicklayer,[\s\S]*?\.room-body \.player\.is-native-player \.vclicklayer \{ display: none; \}/,
   'native iOS and external players receive taps directly instead of the room overlay');
