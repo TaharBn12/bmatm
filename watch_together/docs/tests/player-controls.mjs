@@ -79,13 +79,17 @@ assert.match(html, /assets\/js\/config\.js\?v=3\.8\.6/,
   'expose the updated room build');
 assert.match(html, /assets\/js\/player\.js\?v=3\.2\.1/,
   'cache-bust Safari inline-control attributes');
-assert.match(html, /assets\/js\/room\.js\?v=3\.8\.16/,
-  'cache-bust the iOS inline native controls change');
+assert.match(html, /assets\/js\/room\.js\?v=3\.8\.17/,
+  'cache-bust native iPhone seek synchronization');
 assert.match(html, /assets\/css\/app\.css\?v=4\.14\.2/,
   'retain the room styles that pass interaction to iOS native controls');
 assert.match(js, /videoFullscreenActive[\s\S]*?webkitDisplayingFullscreen === true/,
   'room access updates preserve native controls while iOS fullscreen is active');
 assert.match(js, /const nativeControlsEnabled = !locked && nativeIOSPlayer/);
+assert.match(js, /d && d\.type === 'seeked' && nativeIOSPlayer[\s\S]*?syncNativeVideoSeek\(\)/,
+  'native iPhone video seeks are routed into shared room state');
+assert.match(js, /function syncNativeVideoSeek\(\)[\s\S]*?localControl\('seek'\)/,
+  'native seeks publish without echoing authoritative room seeks');
 assert.match(js, /player\._video\.controls = nativeControlsEnabled/);
 assert.match(js, /player\._video\.setAttribute\('controls', ''\)/);
 assert.match(js, /if \(d\.ended\) el\.player\.classList\.add\('is-youtube-ended'\)/);

@@ -264,6 +264,8 @@
         mediaBuffering = false;
         pokeVideoUI();
         if (!session.applyingRemote) correctPlaybackDrift();
+      } else if (d && d.type === 'seeked' && nativeIOSPlayer) {
+        syncNativeVideoSeek();
       } else if (d && (d.type === 'paused' || d.type === 'ended' || d.type === 'error')) {
         mediaBuffering = false;
         resetSyncPlaybackRate();
@@ -891,6 +893,22 @@
     if (!session.ready || !requireControl()) return;
     clearTimeout(publishTimer);
     publishTimer = setTimeout(() => publish({ immediate: true }), reason === 'seek' ? 140 : 35);
+  }
+
+  /* A native iPhone seek must publish the same shared state as the room seek bar. */
+  function syncNativeVideoSeek() {
+    const video = player && player._video;
+    if (!nativeIOSPlayer || !video || !player.isReady() || !canControl()) return;
+    const current = Number(video.currentTime);
+    if (!Number.isFinite(current) || current < 0) return;
+    const expected = expectedPos();
+    if (Math.abs(current - expected) <= syncDriftTolerance()) return;
+
+    st.pos = current;
+    st.t = serverNow();
+    st.playing = !video.paused && !video.ended;
+    updateProgressUI();
+    localControl('seek');
   }
 
   /* ============================== الاستقبال ============================== */
