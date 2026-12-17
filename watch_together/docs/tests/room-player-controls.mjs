@@ -46,6 +46,7 @@ function createFakeClock(target) {
 const videoUrl = 'https://media.example/controls.mp4';
 const env = createRoomEnv({ search: '?id=ROOMCTL&host=1&v=' + encodeURIComponent(videoUrl) });
 let fakeClock = null;
+let iosEnv = null;
 try {
   env.sandbox.WT_CONFIG.javaServer.enabled = false;
   env.sandbox.WT_CONFIG.supabase.ready = false;
@@ -64,6 +65,7 @@ try {
   room.player._video.dispatch('timeupdate');
 
   assert.equal(room.player.isReady(), true, 'the room player reached its media-ready state');
+  assert.equal(room.player._video.controls, false, 'desktop uses the site-owned player controls');
   assert.equal(button.hidden, false, 'the central play/pause action appears only after media is ready');
   assert.equal(button.getAttribute('aria-label'), 'تشغيل الفيديو');
   assert.equal(button.getAttribute('aria-pressed'), 'false');
@@ -114,13 +116,16 @@ try {
   assert.equal(stageElement.classList.contains('is-ui-hidden'), true, 'the seek bar hides with the central control');
 
   byId.get('clickLayer').click();
-  assert.equal(room.player.isPlaying(), false, 'the site-owned video surface toggles playback without exposing iframe UI');
-  assert.equal(button.getAttribute('aria-pressed'), 'false');
+  assert.equal(room.player.isPlaying(), true, 'the first tap on the video surface only reveals controls; it does not pause playback');
+  assert.equal(button.getAttribute('aria-pressed'), 'true', 'the play state is unchanged by the reveal tap');
   assert.equal(playerElement.classList.contains('is-ui-hidden'), false, 'pressing the video surface reveals the custom action again');
   assert.equal(stageElement.classList.contains('is-ui-hidden'), false, 'pressing the video surface also reveals navigation and fullscreen controls');
-
+  byId.get('clickLayer').click();
+  assert.equal(room.player.isPlaying(), true, 'additional taps on the video surface do not pause playback');
   button.click();
-  assert.equal(room.player.isPlaying(), true, 'the central button resumes playback');
+  assert.equal(room.player.isPlaying(), false, 'playback pauses only when the user taps the visible pause control');
+  button.click();
+  assert.equal(room.player.isPlaying(), true, 'the visible play control resumes playback');
   video.dispatch('stalled');
   assert.equal(playerElement.classList.contains('is-ui-hidden'), false, 'a stalled network request reveals the control');
   assert.equal(stageElement.classList.contains('is-ui-hidden'), false, 'a network stall reveals the seek and fullscreen controls');
@@ -141,12 +146,13 @@ try {
   assert.equal(stageElement.classList.contains('is-ui-hidden'), true, 'a pointer press without a click does not reveal controls');
   stageElement.dispatch('focusin', {});
   assert.equal(stageElement.classList.contains('is-ui-hidden'), true, 'keyboard focus alone does not reveal hidden controls');
-  await wait(330); // pass the intentional double-click debounce on the player surface
   byId.get('clickLayer').click();
-  assert.equal(room.player.isPlaying(), false, 'clicking the video surface toggles playback');
+  assert.equal(room.player.isPlaying(), true, 'the first tap after auto-hide reveals controls without stopping playback');
   assert.equal(stageElement.classList.contains('is-ui-hidden'), false, 'clicking the video surface reveals its controls');
   button.click();
-  assert.equal(room.player.isPlaying(), true, 'the revealed play button resumes playback');
+  assert.equal(room.player.isPlaying(), false, 'the revealed pause control stops playback only when selected');
+  button.click();
+  assert.equal(room.player.isPlaying(), true, 'the revealed play control resumes playback when selected');
   bar.dispatch('pointerdown', { clientX: 25, pointerId: 8, button: 0 });
   bar.dispatch('pointermove', { clientX: 45, pointerId: 8 });
   bar.dispatch('pointerup', { clientX: 45, pointerId: 8 });
@@ -173,8 +179,29 @@ try {
   assert.equal(byId.get('player').classList.contains('is-youtube-ended'), false,
     'the custom play button removes the local end-screen cover when replaying');
 
-  console.log('Room player controls: custom center button, pointer/keyboard seek, shared state, and YouTube end-screen mask passed');
+  iosEnv = createRoomEnv({
+    search: '?id=ROOMIOS&host=1&v=' + encodeURIComponent(videoUrl),
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1'
+  });
+  iosEnv.sandbox.WT_CONFIG.javaServer.enabled = false;
+  iosEnv.sandbox.WT_CONFIG.supabase.ready = false;
+  await wait(280);
+  const iosRoom = iosEnv.sandbox.WTRoom;
+  const iosVideo = iosRoom.player._video;
+  assert.ok(iosRoom.session.ready && iosRoom.canControl(), 'the iPhone test room is joined');
+  assert.ok(iosVideo, 'the iPhone native video element is mounted');
+  assert.equal(iosVideo.controls, true, 'iPhone uses Safari/iOS native controls inline');
+  assert.equal(iosVideo.playsInline, true, 'native controls can remain inline until the user chooses fullscreen');
+  assert.equal(iosEnv.byId.get('player').classList.contains('is-native-player'), true,
+    'the iPhone player is marked to pass taps directly to the native controls');
+  assert.equal(iosEnv.byId.get('playPauseBtn').hidden, true, 'the custom center button is replaced by iOS controls');
+  assert.equal(iosEnv.byId.get('ctrlbar').hidden, true, 'the custom seek bar is replaced by the native seek controls');
+  assert.equal(iosEnv.byId.get('videoFullscreenBtn').hidden, true,
+    'iOS uses the native fullscreen control on the video instead of the site button');
+
+  console.log('Room player controls: click-to-reveal without pausing, three-second auto-hide, iPhone native controls, and seek/fullscreen passed');
 } finally {
   if (fakeClock) fakeClock.restore();
+  if (iosEnv) iosEnv.dispose();
   env.dispose();
 }

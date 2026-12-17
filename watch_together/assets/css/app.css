@@ -2025,8 +2025,11 @@ body.drawer-open { overflow: hidden; }
   position: absolute; inset: 0; z-index: 4;
   background: transparent; cursor: pointer;
 }
-/* المشغّلات المضمّنة الخارجية تحتاج تمرير النقرات إلى واجهتها الأصلية. */
-.player.is-embed .vclicklayer { display: none; }
+/* المشغّلات المضمّنة والخاصة بـ iOS تحتاج تمرير النقرات إلى واجهتها الأصلية. */
+.player.is-embed .vclicklayer,
+.room-body .player.is-native-player .vclicklayer { display: none; }
+.room-body .player.is-native-player .vcenter,
+.room-body .player.is-native-player .video-fullscreen { display: none !important; }
 
 /* =========================================================
    مشغّل الغرفة: زر تشغيل مركزي، زر ملء شاشة مستقل، وشريط تقدم أسفل الفيديو.
