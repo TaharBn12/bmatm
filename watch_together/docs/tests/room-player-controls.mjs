@@ -47,6 +47,7 @@ const videoUrl = 'https://media.example/controls.mp4';
 const env = createRoomEnv({ search: '?id=ROOMCTL&host=1&v=' + encodeURIComponent(videoUrl) });
 let fakeClock = null;
 let iosEnv = null;
+let iosYoutubeEnv = null;
 try {
   env.sandbox.WT_CONFIG.javaServer.enabled = false;
   env.sandbox.WT_CONFIG.supabase.ready = false;
@@ -202,9 +203,94 @@ try {
   assert.equal(iosEnv.byId.get('videoFullscreenBtn').hidden, true,
     'iOS uses the native fullscreen control on the video instead of the site button');
 
-  console.log('Room player controls: click-to-reveal without pausing, three-second auto-hide, iPhone native controls, and seek/fullscreen passed');
+  const qualityRequests = [];
+  let selectedQuality = 'hd720';
+  let youtubeCurrentTime = 0;
+  let youtubeState = -1;
+  let youtubeConfig = null;
+  iosYoutubeEnv = createRoomEnv({
+    search: '?id=ROOMYTIOS&host=1&v=' + encodeURIComponent('https://www.youtube.com/watch?v=dQw4w9WgXcQ'),
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',
+    globals: {
+      YT: {
+        Player: function (_holder, config) {
+          youtubeConfig = config;
+          this.getIframe = () => ({ setAttribute() { } });
+          this.getAvailableQualityLevels = () => ['hd1080', 'hd720', 'large'];
+          this.getPlaybackQuality = () => selectedQuality;
+          this.setPlaybackQuality = quality => { qualityRequests.push(quality); selectedQuality = quality; };
+          this.getDuration = () => 100;
+          this.getCurrentTime = () => youtubeCurrentTime;
+          this.getVideoLoadedFraction = () => 0.5;
+          this.getPlayerState = () => youtubeState;
+          this.seekTo = seconds => { youtubeCurrentTime = seconds; };
+          this.playVideo = () => { youtubeState = 1; config.events.onStateChange({ data: 1 }); };
+          this.pauseVideo = () => { youtubeState = 2; config.events.onStateChange({ data: 2 }); };
+          this.mute = () => { };
+          this.unMute = () => { };
+          this.setVolume = () => { };
+          this.destroy = () => { };
+          setTimeout(() => config.events.onReady(), 0);
+        }
+      }
+    }
+  });
+  iosYoutubeEnv.sandbox.WT_CONFIG.javaServer.enabled = false;
+  iosYoutubeEnv.sandbox.WT_CONFIG.supabase.ready = false;
+  await wait(320);
+  const youtubeRoom = iosYoutubeEnv.sandbox.WTRoom;
+  const qualityControl = iosYoutubeEnv.byId.get('youtubeQualityControl');
+  const qualitySelect = iosYoutubeEnv.byId.get('youtubeQualitySelect');
+  assert.ok(youtubeRoom.session.ready && youtubeRoom.canControl(), 'the iPhone YouTube room is joined');
+  assert.equal(youtubeRoom.player.isReady(), true, 'the official YouTube player is ready');
+  assert.equal(youtubeRoom.player._video, null, 'YouTube continues through its official iframe player');
+  assert.equal(youtubeConfig.playerVars.controls, 0, 'YouTube’s full toolbar is hidden on iPhone');
+  assert.equal(youtubeConfig.playerVars.fs, 0, 'the iPhone YouTube view omits its fullscreen toolbar action');
+  assert.equal(youtubeConfig.playerVars.playsinline, 1, 'YouTube remains inline behind the room controls');
+  assert.equal(iosYoutubeEnv.byId.get('ctrlbar').hidden, false, 'the room navigation bar remains visible for iPhone YouTube');
+  assert.equal(iosYoutubeEnv.byId.get('playPauseBtn').hidden, false, 'the room pause/play button remains visible for iPhone YouTube');
+  assert.equal(iosYoutubeEnv.byId.get('videoFullscreenBtn').hidden, false, 'the room fullscreen button remains available for iPhone YouTube');
+  assert.equal(qualityControl.hidden, false, 'the quality selector appears when YouTube reports available levels');
+  assert.equal(qualitySelect.disabled, false, 'joined participants can change local playback quality');
+  assert.equal(qualitySelect.value, 'hd720', 'the selector reflects YouTube’s current quality');
+  qualitySelect.value = 'hd1080';
+  qualitySelect.dispatch('change', {});
+  assert.deepEqual(qualityRequests, ['hd1080'], 'the quality selector requests the chosen level through YouTube');
+  iosYoutubeEnv.byId.get('progressBar').dispatch('pointerdown', { clientX: 45, pointerId: 4, button: 0 });
+  iosYoutubeEnv.byId.get('progressBar').dispatch('pointerup', { clientX: 45, pointerId: 4 });
+  assert.equal(youtubeRoom.player.getCurrentTime(), 45, 'the room navigation bar seeks within YouTube playback');
+  iosYoutubeEnv.byId.get('playPauseBtn').click();
+  assert.equal(youtubeRoom.player.isPlaying(), true, 'the room play/pause button starts YouTube');
+  iosYoutubeEnv.byId.get('playPauseBtn').click();
+  assert.equal(youtubeRoom.player.isPlaying(), false, 'the room play/pause button pauses YouTube');
+
+  const youtubeStage = iosYoutubeEnv.byId.get('stage');
+  const youtubeFullscreenButton = iosYoutubeEnv.byId.get('videoFullscreenBtn');
+  let youtubeStageFullscreenRequests = 0;
+  youtubeStage.requestFullscreen = options => {
+    youtubeStageFullscreenRequests++;
+    iosYoutubeEnv.documentStub.fullscreenElement = youtubeStage;
+    iosYoutubeEnv.documentStub.dispatch('fullscreenchange', {});
+    return Promise.resolve(options);
+  };
+  iosYoutubeEnv.documentStub.exitFullscreen = () => {
+    iosYoutubeEnv.documentStub.fullscreenElement = null;
+    iosYoutubeEnv.documentStub.dispatch('fullscreenchange', {});
+    return Promise.resolve();
+  };
+  youtubeFullscreenButton.click();
+  await wait(20);
+  assert.equal(youtubeStageFullscreenRequests, 1, 'iPhone YouTube fullscreen expands the room stage, not the inaccessible iframe alone');
+  assert.equal(iosYoutubeEnv.documentStub.fullscreenElement, youtubeStage, 'the stage enters native fullscreen');
+  assert.equal(qualityControl.hidden, false, 'quality selection remains part of the fullscreen stage');
+  youtubeFullscreenButton.click();
+  await wait(20);
+  assert.equal(iosYoutubeEnv.documentStub.fullscreenElement, null, 'the room fullscreen button exits the expanded YouTube stage');
+
+  console.log('Room player controls: iPhone YouTube seek/pause/quality/fullscreen, Safari native controls for direct video, and auto-hide passed');
 } finally {
   if (fakeClock) fakeClock.restore();
   if (iosEnv) iosEnv.dispose();
+  if (iosYoutubeEnv) iosYoutubeEnv.dispose();
   env.dispose();
 }

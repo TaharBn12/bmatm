@@ -34,7 +34,7 @@ const run = async () => {
     'copyLinkBtn', 'shareBtn', 'qrBtn', 'diagBtn', 'leaveBtn', 'drawerOpenBtn', 'drawerCloseBtn',
     'drawerScrim', 'roomDrawer', 'organizerList', 'organizerCount', 'membersList', 'membersCount',
     'sideMembersCount', 'stage', 'player', 'playerPlaceholder', 'ctrlbar', 'videoFullscreenBtn', 'playPauseBtn', 'clickLayer',
-    'progressBar', 'progressFill', 'progressBuffer', 'progressKnob', 'progressTip',
+    'progressBar', 'progressFill', 'progressBuffer', 'progressKnob', 'progressTip', 'youtubeQualityControl', 'youtubeQualitySelect',
     'addVideoBtn', 'youtubeSearchBtn', 'youtubeSearchModal', 'youtubeSearchTitle', 'youtubeSearchClose',
     'youtubeSearchForm', 'youtubeSearchInput', 'youtubeSearchSubmit', 'youtubeSearchStatus', 'youtubeSearchResults',
     'messagesBtn', 'messagesCount', 'playlistBtn', 'playlistCount',
@@ -92,7 +92,7 @@ const run = async () => {
   const between = mainSlice.slice(mainSlice.indexOf('id="mediaShell"'), widgetTag);
   /* كل ما داخل بطاقة المشغّل مسموح؛ فقاعة الدردشة تبدأ بعدها كعنصر عائم مستقل. */
   const allowedIds = new Set(['mediaShell', 'stage', 'player', 'playerPlaceholder', 'playPauseBtn', 'videoFullscreenBtn', 'clickLayer',
-    'ctrlbar', 'progressBar', 'progressFill', 'progressBuffer', 'progressKnob', 'progressTip']);
+    'ctrlbar', 'progressBar', 'progressFill', 'progressBuffer', 'progressKnob', 'progressTip', 'youtubeQualityControl', 'youtubeQualitySelect']);
   const strayIds = [...between.matchAll(/id="([^"]+)"/g)].map(m => m[1]).filter(id => !allowedIds.has(id));
   const strayClasses = [...between.matchAll(/class="([^"]+)"/g)].map(m => m[1])
     .flatMap(c => c.split(/\s+/)).filter(c => ['room-bar', 'player-actions', 'change-bar', 'chat', 'player-action', 'rtopbar', 'drawer-open'].includes(c));
