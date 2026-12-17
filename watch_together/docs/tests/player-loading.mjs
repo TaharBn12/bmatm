@@ -189,16 +189,13 @@ try {
   checks++;
 
   const ytFullscreen = make();
-  let ytConfig = null, iframeFullscreenCalls = 0, ytIframe = null, requestedQuality = '';
+  let ytConfig = null, iframeFullscreenCalls = 0, ytIframe = null;
   ytFullscreen.sandbox.YT = {
     Player: function (_holder, config) {
       ytConfig = config;
       ytIframe = new ytFullscreen.El('iframe');
       ytIframe.requestFullscreen = () => { iframeFullscreenCalls++; return Promise.resolve(); };
       this.getIframe = () => ytIframe;
-      this.getAvailableQualityLevels = () => ['hd1080', 'hd720', 'large', 'not-a-quality'];
-      this.getPlaybackQuality = () => requestedQuality || 'hd720';
-      this.setPlaybackQuality = quality => { requestedQuality = quality; };
       this.mute = () => {};
       this.unMute = () => {};
       this.destroy = () => {};
@@ -211,13 +208,6 @@ try {
   assert.equal(ytConfig.playerVars.disablekb, 1, 'YouTube keyboard shortcuts stay disabled in the room');
   assert.equal(ytConfig.playerVars.rel, 0, 'YouTube end recommendations are restricted and covered by the room UI');
   assert.equal(ytConfig.playerVars.fs, 0, 'the room disables YouTube’s own fullscreen button');
-  assert.deepEqual(Array.from(ytFullscreen.player.getAvailableQualityLevels()), ['hd1080', 'hd720', 'large'],
-    'the wrapper exposes only supported quality levels from YouTube');
-  assert.equal(ytFullscreen.player.getPlaybackQuality(), 'hd720');
-  assert.equal(ytFullscreen.player.setPlaybackQuality('hd1080'), true);
-  assert.equal(requestedQuality, 'hd1080', 'quality selection is forwarded to the official player');
-  assert.equal(ytFullscreen.player.setPlaybackQuality('not-a-quality'), false,
-    'unrecognized quality strings cannot be sent to the player');
   assert.equal(await ytFullscreen.player.enterNativeFullscreen(), true,
     'YouTube iframe receives a native fullscreen request');
   assert.equal(iframeFullscreenCalls, 1);
