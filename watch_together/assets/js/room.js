@@ -165,6 +165,7 @@
     updatedByName: ''
   };
   let mediaBuffering = false;
+  let nativeIOSPlayer = false;
   let lastSyncSeekAt = 0;
   let syncRateResetTimer = null;
   let remoteApplyEpoch = 0;
@@ -777,8 +778,11 @@
     }
     if (el.player) el.player.classList.toggle('player--view-only', locked);
     updateProgressUI();
-    if (player && player._video && player._nativeFullscreenVideo !== player._video &&
-        player._nativeControlsFallbackVideo !== player._video) player._video.controls = false;
+    const videoFullscreenActive = player && player._video &&
+      (player._nativeFullscreenVideo === player._video || player._video.webkitDisplayingFullscreen === true ||
+        document.fullscreenElement === player._video || document.webkitFullscreenElement === player._video);
+    if (player && player._video && !videoFullscreenActive &&
+        player._nativeControlsFallbackVideo !== player._video) player._video.controls = !locked && nativeIOSPlayer;
     if (el.room) el.room.classList.toggle('room--viewer', locked);
     renderMembers();
   }
@@ -1166,6 +1170,7 @@
     clearAutoplayPrompt();
     session.videoParsed = parsed;
     session.videoTitle = String(opts.title || '').replace(/\s+/g, ' ').trim().slice(0, 180);
+    nativeIOSPlayer = isIOSDevice() && ['file', 'hls', 'youtube'].includes(parsed.kind);
     st.url = parsed.src;
     st.kind = parsed.kind;
     updateFavoriteCurrentButton(parsed);
@@ -1175,19 +1180,22 @@
     }
 
     try {
-      el.ctrlbar.hidden = parsed.kind === 'embed';
+      const hideSiteControls = parsed.kind === 'embed' || nativeIOSPlayer;
+      el.ctrlbar.hidden = hideSiteControls;
       if (el.playPause) el.playPause.hidden = true;
+      if (el.videoFullscreen) el.videoFullscreen.hidden = nativeIOSPlayer;
       el.player.classList.toggle('is-embed', parsed.kind === 'embed');
       el.player.classList.toggle('is-youtube', parsed.kind === 'youtube');
+      el.player.classList.toggle('is-native-player', nativeIOSPlayer);
       el.player.classList.remove('is-youtube-ended');
       pokeVideoUI();
-      /* Apply the synchronized position before playback; YouTube autoplay at time zero caused a second visible jump. */
-      const loading = player.load(parsed, { autoplay: false, controls: false });
+      /* iOS uses its own inline/system player controls instead of the room overlay. */
+      const loading = player.load(parsed, { autoplay: false, controls: nativeIOSPlayer });
       updateProgressUI();
       await loading;
       if (version !== videoLoadVersion) return;
       if (el.placeholder) { el.placeholder.remove(); el.placeholder = null; }
-      if (el.playPause) el.playPause.hidden = parsed.kind === 'embed';
+      if (el.playPause) el.playPause.hidden = parsed.kind === 'embed' || nativeIOSPlayer;
       updateProgressUI();
 
       /* نقطة تطبيق واحدة بعد التحميل: لا نبدأ ثم نقفز مرتين إلى الموضع نفسه. */
@@ -3673,12 +3681,9 @@
     };
     if (el.playPause) el.playPause.addEventListener('click', togglePlay);
     if (el.clickLayer) {
-      let lastSurfaceClick = 0;
       el.clickLayer.addEventListener('click', () => {
-        const now = Date.now();
-        if (now - lastSurfaceClick < 320) return;
-        lastSurfaceClick = now;
-        togglePlay();
+        /* A tap on the video surface only reveals controls; playback changes via the visible button. */
+        pokeVideoUI();
       });
     }
 
@@ -4407,7 +4412,7 @@
 
   function pokeVideoUI() {
     showVideoUI();
-    if (!el.player || mediaBuffering || !st.playing || !player.isReady() || !player.isPlaying()) return;
+    if (nativeIOSPlayer || !el.player || mediaBuffering || !st.playing || !player.isReady() || !player.isPlaying()) return;
     playerUiHideTimer = setTimeout(() => {
       playerUiHideTimer = null;
       if (!mediaBuffering && st.playing && player.isReady() && player.isPlaying()) {

@@ -44,8 +44,10 @@ for (const id of ['centerPlayBtn', 'volRange', 'muteBtn', 'curTime', 'durTime', 
 assert.match(js, /if \(el\.playPause\) el\.playPause\.addEventListener\('click', togglePlay\)/);
 assert.doesNotMatch(js, /el\.stage\.addEventListener\('pointer(?:move|down)'|el\.stage\.addEventListener\('focusin'/,
   'pointer movement, pointer-down, and keyboard focus alone do not reveal controls');
-assert.match(js, /el\.clickLayer\.addEventListener\('click'/,
-  'a deliberate click on the video surface reveals controls by toggling playback');
+assert.match(js, /el\.clickLayer\.addEventListener\('click',\s*\(\) => \{[\s\S]*?pokeVideoUI\(\);\s*\}\)/,
+  'clicking the video surface only reveals the controls');
+assert.doesNotMatch(js.match(/el\.clickLayer\.addEventListener\('click',[\s\S]*?\n\s*\}\);/)?.[0] || '', /togglePlay\(\)/,
+  'playback toggles only through the visible play/pause button');
 assert.match(js, /if \(progressDragging\) \{[\s\S]*?pokeVideoUI\(\)/,
   'pointer movement only keeps controls visible during an active seek drag');
 assert.match(js, /if \(el\.clickLayer\)\s*\{[\s\S]*?el\.clickLayer\.addEventListener\('click'/);
@@ -67,20 +69,23 @@ assert.match(js, /seekTo\(sec\) \{ return seekToPosition\(sec\); \}/);
 assert.match(js, /if \(el\.videoFullscreen\) el\.videoFullscreen\.addEventListener/);
 assert.match(js, /isIOSDevice\(\)[\s\S]*?enterNativeFullscreen/);
 assert.match(js, /document\.exitFullscreen/);
-assert.match(js, /el\.ctrlbar\.hidden = parsed\.kind === 'embed'/);
-assert.match(js, /el\.playPause\.hidden = parsed\.kind === 'embed'/);
-assert.match(js, /player\.load\(parsed, \{ autoplay: false, controls: false \}\)/);
+assert.match(js, /nativeIOSPlayer = isIOSDevice\(\) && \['file', 'hls', 'youtube'\]\.includes\(parsed\.kind\)/,
+  'iPhone uses the platform player for video, HLS, and YouTube sources');
+assert.match(js, /el\.ctrlbar\.hidden = hideSiteControls/);
+assert.match(js, /el\.playPause\.hidden = parsed\.kind === 'embed' \|\| nativeIOSPlayer/);
+assert.match(js, /el\.videoFullscreen\.hidden = nativeIOSPlayer/);
+assert.match(js, /player\.load\(parsed, \{ autoplay: false, controls: nativeIOSPlayer \}\)/);
 assert.match(html, /assets\/js\/config\.js\?v=3\.8\.6/,
   'expose the updated room build');
 assert.match(html, /assets\/js\/player\.js\?v=3\.2\.0/,
   'cache-bust the native fullscreen player change');
-assert.match(html, /assets\/js\/room\.js\?v=3\.8\.14/,
-  'cache-bust the click-only room player auto-hide change');
-assert.match(html, /assets\/css\/app\.css\?v=4\.14\.1/,
-  'cache-bust the room control auto-hide styles');
-assert.match(js, /player\._nativeFullscreenVideo !== player\._video/,
-  'room access updates do not hide controls while the iOS native player is open');
-assert.match(js, /player\._video\.controls = false/);
+assert.match(html, /assets\/js\/room\.js\?v=3\.8\.15/,
+  'cache-bust the click-to-reveal and iOS native player change');
+assert.match(html, /assets\/css\/app\.css\?v=4\.14\.2/,
+  'cache-bust the native iOS player styles');
+assert.match(js, /videoFullscreenActive[\s\S]*?webkitDisplayingFullscreen === true/,
+  'room access updates preserve native controls while iOS fullscreen is active');
+assert.match(js, /player\._video\.controls = !locked && nativeIOSPlayer/);
 assert.match(js, /if \(d\.ended\) el\.player\.classList\.add\('is-youtube-ended'\)/);
 assert.match(js, /progressDragging[\s\S]*?progressPreview[\s\S]*?seekToPosition/);
 assert.doesNotMatch(js, /function skip\(/, 'seeking is handled by the custom accessible progress slider');
@@ -99,7 +104,10 @@ assert.match(css, /\.room-body \.player\.is-ui-hidden \.video-fullscreen\s*,[\s\
   'fullscreen and seeking controls hide together without intercepting pointer input');
 assert.match(css, /\.room-body \.vc__progress \.progress__bar\s*\{[^}]*direction:\s*ltr/);
 assert.match(css, /\.progress__bar\s*\{[^}]*touch-action:\s*none/s, 'touch scrubbing does not scroll the page');
-assert.match(css, /\.player\.is-embed \.vclicklayer \{ display: none; \}/, 'external embeds still receive their own controls');
+assert.match(css, /\.player\.is-embed \.vclicklayer,[\s\S]*?\.room-body \.player\.is-native-player \.vclicklayer \{ display: none; \}/,
+  'native iOS and external players receive taps directly instead of the room overlay');
+assert.match(css, /\.room-body \.player\.is-native-player \.vcenter,[\s\S]*?\.video-fullscreen \{ display: none !important; \}/,
+  'iOS native controls replace the room-owned play and fullscreen buttons');
 assert.match(css, /\.room-body \.player\.is-youtube-ended::after[\s\S]*?background:\s*#000/,
   'a local opaque end card covers YouTube end-screen recommendations');
 assert.match(css, /\.room-body \.player \.vcenter\[hidden\] \{ display: none !important; \}/);

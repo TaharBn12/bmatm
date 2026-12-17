@@ -322,7 +322,7 @@ export function createRoomEnv(o = {}) {
     },
     navigator: {
       clipboard: { writeText: async () => true, readText: async () => '' },
-      userAgent: 'node', share: null, sendBeacon: () => true
+      userAgent: o.userAgent || 'node', share: null, sendBeacon: () => true
     },
     crypto: { getRandomValues: a => { for (let i = 0; i < a.length; i++) a[i] = Math.floor(Math.random() * 4294967295); return a; } },
     location: {
