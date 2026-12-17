@@ -202,7 +202,31 @@ try {
   assert.equal(iosEnv.byId.get('videoFullscreenBtn').hidden, true,
     'iOS uses the native fullscreen control on the video instead of the site button');
 
-  console.log('Room player controls: click-to-reveal without pausing, three-second auto-hide, iPhone native controls, and seek/fullscreen passed');
+  iosVideo.duration = 120;
+  iosVideo.dispatch('loadedmetadata');
+  await wait(260);
+  assert.equal(iosRoom.player.isReady(), true, 'the iPhone direct video is ready for shared playback');
+  const nativeSeekWrites = [];
+  iosRoom.session.transport.publishState = state => { nativeSeekWrites.push({ ...state }); return true; };
+  const revisionBeforeNativeSeek = iosRoom.state.rev;
+  iosVideo.currentTime = 35;
+  iosVideo.dispatch('seeked');
+  assert.equal(iosRoom.state.pos, 35, 'a seek made with Safari native controls updates the shared room position');
+  await wait(170);
+  assert.ok(nativeSeekWrites.some(state => state.pos === 35 && state.playing === false && state.rev > revisionBeforeNativeSeek),
+    'a native iPhone seek publishes a new synchronized state');
+
+  const writesBeforeRemoteSeek = nativeSeekWrites.length;
+  iosRoom.onRemoteState({
+    url: videoUrl, kind: 'file', playing: false, pos: 52, t: Date.now(), rev: iosRoom.state.rev + 10,
+    updatedBy: 'remote-ios-peer', updatedByName: 'remote-ios-peer'
+  });
+  iosVideo.dispatch('seeked');
+  assert.equal(iosRoom.player.getCurrentTime(), 52, 'a remote seek is applied to the native iPhone video');
+  await wait(25);
+  assert.equal(nativeSeekWrites.length, writesBeforeRemoteSeek, 'remote native seeks are not echoed back as local changes');
+
+  console.log('Room player controls: iPhone native seek synchronization, click-to-reveal, auto-hide, and fullscreen passed');
 } finally {
   if (fakeClock) fakeClock.restore();
   if (iosEnv) iosEnv.dispose();
