@@ -166,10 +166,6 @@
   };
   let mediaBuffering = false;
   let nativeIOSPlayer = false;
-  let iosYoutubeControls = false;
-  let youtubeQualityOptionsKey = '';
-  let youtubeQualityRequest = '';
-  let youtubeQualityRequestAt = 0;
   let lastSyncSeekAt = 0;
   let syncRateResetTimer = null;
   let remoteApplyEpoch = 0;
@@ -187,7 +183,6 @@
     videoFullscreen: $('videoFullscreenBtn'), playPause: $('playPauseBtn'), clickLayer: $('clickLayer'),
     progressBar: $('progressBar'), progressFill: $('progressFill'), progressBuffer: $('progressBuffer'),
     progressKnob: $('progressKnob'), progressTip: $('progressTip'),
-    youtubeQualityControl: $('youtubeQualityControl'), youtubeQualitySelect: $('youtubeQualitySelect'),
     addVideoBtn: $('addVideoBtn'), youtubeSearchBtn: $('youtubeSearchBtn'), messagesBtn: $('messagesBtn'), messagesIcon: $('messagesIcon'), messagesCount: $('messagesCount'),
     youtubeSearchModal: $('youtubeSearchModal'), youtubeSearchClose: $('youtubeSearchClose'),
     youtubeSearchForm: $('youtubeSearchForm'), youtubeSearchInput: $('youtubeSearchInput'),
@@ -225,7 +220,6 @@
     onReady: () => {
       if (el.placeholder) { el.placeholder.remove(); el.placeholder = null; }
       updateProgressUI();
-      updateYoutubeQualityControl();
       updatePlayIcon();
     },
     onStateChange: (d) => {
@@ -238,7 +232,6 @@
         if (d.ended) el.player.classList.add('is-youtube-ended');
         else if (d.playing === true) el.player.classList.remove('is-youtube-ended');
       }
-      updateYoutubeQualityControl();
       /* انتهاء الفيديو → قائمة الانتظار أولاً، ثم طبقة «التالي»؛
          التنفيذ التلقائي لجهاز واحد، والاختيار اليدوي متاح لكل من انضم. */
       if (d.ended) {
@@ -800,7 +793,6 @@
         player._video.removeAttribute('controls');
       }
     }
-    updateYoutubeQualityControl();
     if (el.room) el.room.classList.toggle('room--viewer', locked);
     renderMembers();
   }
@@ -1188,13 +1180,7 @@
     clearAutoplayPrompt();
     session.videoParsed = parsed;
     session.videoTitle = String(opts.title || '').replace(/\s+/g, ' ').trim().slice(0, 180);
-    nativeIOSPlayer = isIOSDevice() && ['file', 'hls'].includes(parsed.kind);
-    iosYoutubeControls = isIOSDevice() && parsed.kind === 'youtube';
-    youtubeQualityOptionsKey = '';
-    youtubeQualityRequest = '';
-    youtubeQualityRequestAt = 0;
-    if (el.youtubeQualityControl) el.youtubeQualityControl.hidden = true;
-    if (el.youtubeQualitySelect) el.youtubeQualitySelect.disabled = true;
+    nativeIOSPlayer = isIOSDevice() && ['file', 'hls', 'youtube'].includes(parsed.kind);
     st.url = parsed.src;
     st.kind = parsed.kind;
     updateFavoriteCurrentButton(parsed);
@@ -1213,16 +1199,14 @@
       el.player.classList.toggle('is-native-player', nativeIOSPlayer);
       el.player.classList.remove('is-youtube-ended');
       pokeVideoUI();
-      /* Direct iOS media uses Safari controls; YouTube uses the room's limited controls over its official iframe. */
+      /* iOS uses its own inline/system player controls instead of the room overlay. */
       const loading = player.load(parsed, { autoplay: false, controls: nativeIOSPlayer });
       updateProgressUI();
       await loading;
       if (version !== videoLoadVersion) return;
       if (el.placeholder) { el.placeholder.remove(); el.placeholder = null; }
       if (el.playPause) el.playPause.hidden = parsed.kind === 'embed' || nativeIOSPlayer;
-      if (el.videoFullscreen) el.videoFullscreen.hidden = nativeIOSPlayer;
       updateProgressUI();
-      updateYoutubeQualityControl();
 
       /* نقطة تطبيق واحدة بعد التحميل: لا نبدأ ثم نقفز مرتين إلى الموضع نفسه. */
       applyState(st, { initial: true });
@@ -1308,7 +1292,6 @@
     session._uiTimer = setInterval(() => {
       if (!session.ready) return;
       updateProgressUI();
-      updateYoutubeQualityControl();
       updatePlayIcon();
       updateSyncBadge();
     }, 500);
@@ -3724,21 +3707,6 @@
       });
       el.progressBar.addEventListener('keydown', onProgressKeyDown);
     }
-    if (el.youtubeQualitySelect) el.youtubeQualitySelect.addEventListener('change', () => {
-      if (!iosYoutubeControls || !requireControl() || !player.isReady()) {
-        updateYoutubeQualityControl();
-        return;
-      }
-      const quality = String(el.youtubeQualitySelect.value || '');
-      if (!player.setPlaybackQuality(quality)) {
-        U.toast('لا يتيح يوتيوب تغيير الجودة يدوياً لهذا الفيديو', 'warn', 3000);
-        updateYoutubeQualityControl();
-        return;
-      }
-      youtubeQualityRequest = quality;
-      youtubeQualityRequestAt = Date.now();
-      pokeVideoUI();
-    });
 
     if (el.videoFullscreen) el.videoFullscreen.addEventListener('click', async () => {
       pokeVideoUI();
@@ -3761,8 +3729,8 @@
 
       /* على iPhone/iPad استخدم مشغّل الفيديو الأصلي، ولا توسّع الغرفة عند تعذّر فتحه. */
       const video = player && player._video;
-      const preferNativeVideoFullscreen = !iosYoutubeControls && (isIOSDevice() ||
-        !!(video && typeof video.webkitEnterFullscreen === 'function'));
+      const preferNativeVideoFullscreen = isIOSDevice() ||
+        !!(video && typeof video.webkitEnterFullscreen === 'function');
       if (preferNativeVideoFullscreen) {
         if (player.isReady() && typeof player.enterNativeFullscreen === 'function') {
           const nativeRequest = player.enterNativeFullscreen();
@@ -3794,11 +3762,6 @@
         if (result && typeof result.then === 'function') await result;
         syncChatWidgetFullscreen();
       } catch (error) {
-        if (iosYoutubeControls) {
-          setAppFullscreen(true);
-          U.toast('استخدم المتصفح تكبير المشغّل داخل الصفحة بدلاً من ملء الشاشة الكامل.', 'info', 4200);
-          return;
-        }
         /* لا نعرض CSS كأنه ملء شاشة حقيقي بعد رفض طلب المتصفح. */
         syncChatWidgetFullscreen();
         U.toast('لم يسمح المتصفح بملء الشاشة. اضغط الزر مجدداً أو استخدم وضع ملء الشاشة في المتصفح.', 'warn', 5000);
@@ -4326,48 +4289,6 @@
     el.progressTip.textContent = U.fmtTime(time) + ' / ' + U.fmtTime(duration);
     el.progressTip.style.left = pct + '%';
     el.progressTip.hidden = false;
-  }
-
-  const YOUTUBE_QUALITY_LABELS = {
-    tiny: '144p', small: '240p', medium: '360p', large: '480p',
-    hd720: '720p', hd1080: '1080p', hd1440: '1440p', hd2160: '2160p',
-    hd2880: '2880p', hd4320: '4320p', highres: 'جودة فائقة'
-  };
-
-  function updateYoutubeQualityControl() {
-    if (!el.youtubeQualityControl || !el.youtubeQualitySelect) return;
-    const ready = iosYoutubeControls && player && player.isReady() && player.kind === 'youtube';
-    const levels = ready && typeof player.getAvailableQualityLevels === 'function'
-      ? player.getAvailableQualityLevels().filter(level => Object.prototype.hasOwnProperty.call(YOUTUBE_QUALITY_LABELS, level))
-      : [];
-    const values = ['default'].concat(levels);
-    const signature = values.join('|');
-    const hasQualityChoices = ready && levels.length > 0;
-    el.youtubeQualityControl.hidden = !hasQualityChoices;
-    el.youtubeQualitySelect.disabled = !hasQualityChoices || !canControl();
-    if (!hasQualityChoices) return;
-
-    if (signature !== youtubeQualityOptionsKey) {
-      while (el.youtubeQualitySelect.firstChild) el.youtubeQualitySelect.removeChild(el.youtubeQualitySelect.firstChild);
-      values.forEach(value => {
-        const option = document.createElement('option');
-        option.value = value;
-        option.textContent = value === 'default' ? 'تلقائي' : YOUTUBE_QUALITY_LABELS[value];
-        el.youtubeQualitySelect.appendChild(option);
-      });
-      youtubeQualityOptionsKey = signature;
-    }
-
-    const current = player.getPlaybackQuality();
-    const now = Date.now();
-    if (youtubeQualityRequest && (current === youtubeQualityRequest || now - youtubeQualityRequestAt >= 2500)) {
-      youtubeQualityRequest = '';
-      youtubeQualityRequestAt = 0;
-    }
-    const selected = youtubeQualityRequest && values.includes(youtubeQualityRequest)
-      ? youtubeQualityRequest
-      : values.includes(current) ? current : 'default';
-    el.youtubeQualitySelect.value = selected;
   }
 
   function updateProgressUI() {

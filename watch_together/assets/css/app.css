@@ -3055,20 +3055,6 @@ body.app-fullscreen-active { overflow: hidden; }
   padding: 5px 16px;
 }
 .room-body .vc__progress { flex: 1 1 auto; min-width: 0; width: 100%; }
-.room-body .youtube-quality {
-  display: flex; flex: 0 0 auto; align-items: center; gap: 7px;
-  margin-inline-start: 12px; color: var(--muted); font: 700 11px/1.2 var(--font);
-}
-.room-body .youtube-quality[hidden] { display: none !important; }
-.room-body .youtube-quality select {
-  min-width: 86px; max-width: 104px; min-height: 38px;
-  padding: 5px 9px; border: 1px solid rgba(255, 255, 255, .14); border-radius: 9px;
-  background: #151b27; color: var(--text); font: 700 12px/1.2 var(--font);
-}
-.room-body .youtube-quality select:focus-visible {
-  outline: 2px solid var(--brand-2); outline-offset: 2px;
-}
-.room-body .youtube-quality select:disabled { opacity: .55; }
 .room-body .vc__progress .progress__bar {
   direction: ltr;
   min-width: 0; height: 34px; margin: 0;
