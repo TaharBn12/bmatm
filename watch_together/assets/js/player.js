@@ -269,7 +269,11 @@
     v.className = 'player__video';
     v.playsInline = true;
     v.setAttribute('playsinline', '');
+    /* Keep iPhone playback inline and expose Safari's native control surface there too. */
+    v.setAttribute('webkit-playsinline', '');
     v.controls = opts.controls !== false;
+    if (v.controls) v.setAttribute('controls', '');
+    else v.removeAttribute('controls');
     v.muted = this._muted;
     /* تشغيل ملف بعيد لا يحتاج CORS. فرض crossOrigin=anonymous كان يمنع
        ملفات MP4 صالحة؛ CORS مطلوب فقط لطلبات HLS عبر hls.js. */

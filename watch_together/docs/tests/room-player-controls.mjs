@@ -191,7 +191,10 @@ try {
   assert.ok(iosRoom.session.ready && iosRoom.canControl(), 'the iPhone test room is joined');
   assert.ok(iosVideo, 'the iPhone native video element is mounted');
   assert.equal(iosVideo.controls, true, 'iPhone uses Safari/iOS native controls inline');
+  assert.equal(iosVideo.getAttribute('controls'), '', 'the native controls attribute stays present outside fullscreen');
   assert.equal(iosVideo.playsInline, true, 'native controls can remain inline until the user chooses fullscreen');
+  assert.equal(iosVideo.getAttribute('playsinline'), '', 'the standard inline playback attribute is preserved');
+  assert.equal(iosVideo.getAttribute('webkit-playsinline'), '', 'Safari is explicitly allowed to keep the video inline');
   assert.equal(iosEnv.byId.get('player').classList.contains('is-native-player'), true,
     'the iPhone player is marked to pass taps directly to the native controls');
   assert.equal(iosEnv.byId.get('playPauseBtn').hidden, true, 'the custom center button is replaced by iOS controls');
