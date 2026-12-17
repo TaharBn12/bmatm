@@ -782,7 +782,17 @@
       (player._nativeFullscreenVideo === player._video || player._video.webkitDisplayingFullscreen === true ||
         document.fullscreenElement === player._video || document.webkitFullscreenElement === player._video);
     if (player && player._video && !videoFullscreenActive &&
-        player._nativeControlsFallbackVideo !== player._video) player._video.controls = !locked && nativeIOSPlayer;
+        player._nativeControlsFallbackVideo !== player._video) {
+      const nativeControlsEnabled = !locked && nativeIOSPlayer;
+      player._video.controls = nativeControlsEnabled;
+      if (nativeControlsEnabled) {
+        player._video.setAttribute('controls', '');
+        player._video.setAttribute('playsinline', '');
+        player._video.setAttribute('webkit-playsinline', '');
+      } else {
+        player._video.removeAttribute('controls');
+      }
+    }
     if (el.room) el.room.classList.toggle('room--viewer', locked);
     renderMembers();
   }

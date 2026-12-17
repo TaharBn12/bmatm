@@ -77,20 +77,26 @@ assert.match(js, /el\.videoFullscreen\.hidden = nativeIOSPlayer/);
 assert.match(js, /player\.load\(parsed, \{ autoplay: false, controls: nativeIOSPlayer \}\)/);
 assert.match(html, /assets\/js\/config\.js\?v=3\.8\.6/,
   'expose the updated room build');
-assert.match(html, /assets\/js\/player\.js\?v=3\.2\.0/,
-  'cache-bust the native fullscreen player change');
-assert.match(html, /assets\/js\/room\.js\?v=3\.8\.15/,
-  'cache-bust the click-to-reveal and iOS native player change');
+assert.match(html, /assets\/js\/player\.js\?v=3\.2\.1/,
+  'cache-bust Safari inline-control attributes');
+assert.match(html, /assets\/js\/room\.js\?v=3\.8\.16/,
+  'cache-bust the iOS inline native controls change');
 assert.match(html, /assets\/css\/app\.css\?v=4\.14\.2/,
-  'cache-bust the native iOS player styles');
+  'retain the room styles that pass interaction to iOS native controls');
 assert.match(js, /videoFullscreenActive[\s\S]*?webkitDisplayingFullscreen === true/,
   'room access updates preserve native controls while iOS fullscreen is active');
-assert.match(js, /player\._video\.controls = !locked && nativeIOSPlayer/);
+assert.match(js, /const nativeControlsEnabled = !locked && nativeIOSPlayer/);
+assert.match(js, /player\._video\.controls = nativeControlsEnabled/);
+assert.match(js, /player\._video\.setAttribute\('controls', ''\)/);
 assert.match(js, /if \(d\.ended\) el\.player\.classList\.add\('is-youtube-ended'\)/);
 assert.match(js, /progressDragging[\s\S]*?progressPreview[\s\S]*?seekToPosition/);
 assert.doesNotMatch(js, /function skip\(/, 'seeking is handled by the custom accessible progress slider');
 assert.match(playerJs, /controls: opts\.controls === false \? 0 : 1/);
 assert.match(playerJs, /fs: opts\.controls === false \? 0 : 1/);
+assert.match(playerJs, /v\.setAttribute\('webkit-playsinline', ''\)/,
+  'iOS keeps direct video inline while showing Safari controls');
+assert.match(playerJs, /if \(v\.controls\) v\.setAttribute\('controls', ''\)/,
+  'Safari receives an explicit native controls attribute on inline video');
 assert.match(playerJs, /disablekb: 1/);
 assert.match(playerJs, /rel: 0/);
 assert.match(playerJs, /addEventListener\('waiting',[^\n]*type: 'buffering'/);
