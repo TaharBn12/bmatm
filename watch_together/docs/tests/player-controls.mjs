@@ -70,7 +70,19 @@ assert.match(js, /if \(el\.videoFullscreen\) el\.videoFullscreen\.addEventListen
 assert.match(js, /isIOSDevice\(\)[\s\S]*?enterNativeFullscreen/);
 assert.match(js, /document\.exitFullscreen/);
 assert.match(js, /nativeIOSPlayer = isIOSDevice\(\) && \['file', 'hls', 'youtube'\]\.includes\(parsed\.kind\)/,
-  'iPhone uses the platform player for video, HLS, and YouTube sources');
+  'iPhone retains Safari-native playback controls for direct video, HLS, and YouTube');
+assert.doesNotMatch(js, /function syncNativeVideoSeek|syncNativeVideoSeek\(\)/,
+  'inline room synchronization does not rely on Safari native-control seeked events');
+assert.match(js, /d && d\.type === 'seeked' && iosCustomSeek && el\.stage[\s\S]*?is-ios-native-fullscreen[\s\S]*?syncIOSNativeFullscreenSeek\(\)/,
+  'native seeked events are only used as a fullscreen Safari fallback');
+assert.match(js, /function syncIOSNativeFullscreenSeek\(\)[\s\S]*?session\.applyingRemote[\s\S]*?localControl\('seek'\)/,
+  'fullscreen Safari seeks publish locally without echoing remote state');
+assert.match(js, /iosCustomSeek = isIOSDevice\(\) && \['file', 'hls'\]\.includes\(parsed\.kind\)/,
+  'iPhone direct video and HLS add the room-owned synchronized seek slider');
+assert.match(js, /classList\.toggle\('is-ios-custom-seek', iosCustomSeek\)/,
+  'the iPhone seek slider is attached to the stage for overlay layout');
+assert.match(js, /const hideSiteControls = parsed\.kind === 'embed' \|\| \(nativeIOSPlayer && !iosCustomSeek\)/,
+  'the room seek slider stays visible on iPhone while unrelated site controls remain native');
 assert.match(js, /el\.ctrlbar\.hidden = hideSiteControls/);
 assert.match(js, /el\.playPause\.hidden = parsed\.kind === 'embed' \|\| nativeIOSPlayer/);
 assert.match(js, /el\.videoFullscreen\.hidden = nativeIOSPlayer/);
@@ -79,17 +91,17 @@ assert.match(html, /assets\/js\/config\.js\?v=3\.8\.6/,
   'expose the updated room build');
 assert.match(html, /assets\/js\/player\.js\?v=3\.2\.1/,
   'cache-bust Safari inline-control attributes');
-assert.match(html, /assets\/js\/room\.js\?v=3\.8\.17/,
-  'cache-bust native iPhone seek synchronization');
-assert.match(html, /assets\/css\/app\.css\?v=4\.14\.2/,
-  'retain the room styles that pass interaction to iOS native controls');
+assert.match(html, /assets\/js\/room\.js\?v=3\.8\.18/,
+  'cache-bust the custom iPhone seek publishing path');
+assert.match(html, /assets\/css\/app\.css\?v=4\.14\.3/,
+  'cache-bust the compact iPhone seek overlay and native timeline replacement');
 assert.match(js, /videoFullscreenActive[\s\S]*?webkitDisplayingFullscreen === true/,
   'room access updates preserve native controls while iOS fullscreen is active');
 assert.match(js, /const nativeControlsEnabled = !locked && nativeIOSPlayer/);
-assert.match(js, /d && d\.type === 'seeked' && nativeIOSPlayer[\s\S]*?syncNativeVideoSeek\(\)/,
-  'native iPhone video seeks are routed into shared room state');
-assert.match(js, /function syncNativeVideoSeek\(\)[\s\S]*?localControl\('seek'\)/,
-  'native seeks publish without echoing authoritative room seeks');
+assert.match(js, /if \(player\.isReady\(\) && player\.canSync\(\) && !hasExplicitPosition\)/,
+  'a room scrub publishes its selected seek target rather than a potentially stale iOS currentTime read');
+assert.match(js, /if \(Number\.isFinite\(requestedPosition\)\) options\.position = requestedPosition/,
+  'the requested slider position is carried through the debounced publish');
 assert.match(js, /player\._video\.controls = nativeControlsEnabled/);
 assert.match(js, /player\._video\.setAttribute\('controls', ''\)/);
 assert.match(js, /if \(d\.ended\) el\.player\.classList\.add\('is-youtube-ended'\)/);
@@ -113,6 +125,16 @@ assert.match(css, /\.room-body \.player\.is-ui-hidden \.vcenter\s*\{[^}]*opacity
 assert.match(css, /\.room-body \.player\.is-ui-hidden \.video-fullscreen\s*,[\s\S]*?\.room-body \.stage\.is-ui-hidden \.ctrlbar\.vcontrols\s*\{[^}]*opacity:\s*0[^}]*visibility:\s*hidden[^}]*pointer-events:\s*none/s,
   'fullscreen and seeking controls hide together without intercepting pointer input');
 assert.match(css, /\.room-body \.vc__progress \.progress__bar\s*\{[^}]*direction:\s*ltr/);
+assert.match(css, /\.stage\.is-ios-custom-seek:not\(\.is-ios-native-fullscreen\) \.player__video::-webkit-media-controls-timeline\s*\{[^}]*display:\s*none/s,
+  'the iPhone inline player hides Safari’s timeline but restores it in native fullscreen');
+assert.match(js, /webkitbeginfullscreen[\s\S]*?is-ios-native-fullscreen[\s\S]*?webkitendfullscreen[\s\S]*?is-ios-native-fullscreen/,
+  'native iPhone fullscreen restores Safari’s own seek timeline');
+assert.match(css, /\.stage\.is-ios-custom-seek\s*>\s*\.ctrlbar\.vcontrols\s*\{[^}]*position:\s*absolute[^}]*inset-inline:\s*clamp/s,
+  'the custom iPhone seek bar overlays the video and reserves no layout space');
+assert.match(js, /inlineVideo\.addEventListener\('click',[\s\S]*?pokeVideoUI\(\)/,
+  'a tap on native video controls can reveal the room seek slider without toggling playback');
+assert.match(js, /if \(\(nativeIOSPlayer && !iosCustomSeek\)/,
+  'the custom iPhone seek slider still auto-hides after three seconds');
 assert.match(css, /\.progress__bar\s*\{[^}]*touch-action:\s*none/s, 'touch scrubbing does not scroll the page');
 assert.match(css, /\.player\.is-embed \.vclicklayer,[\s\S]*?\.room-body \.player\.is-native-player \.vclicklayer \{ display: none; \}/,
   'native iOS and external players receive taps directly instead of the room overlay');

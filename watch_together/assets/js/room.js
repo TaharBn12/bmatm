@@ -166,6 +166,8 @@
   };
   let mediaBuffering = false;
   let nativeIOSPlayer = false;
+  let iosCustomSeek = false;
+  const iosSeekRevealVideos = new WeakSet();
   let lastSyncSeekAt = 0;
   let syncRateResetTimer = null;
   let remoteApplyEpoch = 0;
@@ -264,8 +266,9 @@
         mediaBuffering = false;
         pokeVideoUI();
         if (!session.applyingRemote) correctPlaybackDrift();
-      } else if (d && d.type === 'seeked' && nativeIOSPlayer) {
-        syncNativeVideoSeek();
+      } else if (d && d.type === 'seeked' && iosCustomSeek && el.stage &&
+          el.stage.classList.contains('is-ios-native-fullscreen')) {
+        syncIOSNativeFullscreenSeek();
       } else if (d && (d.type === 'paused' || d.type === 'ended' || d.type === 'error')) {
         mediaBuffering = false;
         resetSyncPlaybackRate();
@@ -815,18 +818,19 @@
 
   /**
    * يبني الحالة الحالية ويبثّها.
-   * @param {{force?:boolean, immediate?:boolean, persist?:boolean}} o
+   * @param {{force?:boolean, immediate?:boolean, persist?:boolean, position?:number}} o
    */
   function publish(o) {
     o = o || {};
     if (!session.ready || !session.transport || !canControl()) return Promise.resolve(false);
 
-    let pos = st.pos || 0;
+    const hasExplicitPosition = o.position !== undefined && o.position !== null && Number.isFinite(Number(o.position));
+    let pos = hasExplicitPosition ? Math.max(0, Number(o.position)) : (st.pos || 0);
     /* نثق بحالة st.playing (التي يضبطها التحكم) بدل player.isPlaying()،
        لأن player.isPlaying() قد يتأخر (مثلاً buffering في يوتيوب) فينشر
        حالة معاكسة ويمنع التشغيل/الإيقاف. */
     let playing = !!st.playing;
-    if (player.isReady() && player.canSync()) {
+    if (player.isReady() && player.canSync() && !hasExplicitPosition) {
       pos = player.getCurrentTime();
     }
 
@@ -892,17 +896,22 @@
   function localControl(reason) {
     if (!session.ready || !requireControl()) return;
     clearTimeout(publishTimer);
-    publishTimer = setTimeout(() => publish({ immediate: true }), reason === 'seek' ? 140 : 35);
+    const requestedPosition = reason === 'seek' ? Number(st.pos) : NaN;
+    publishTimer = setTimeout(() => {
+      const options = { immediate: true };
+      /* Safari may update currentTime after the scrubber event; publish its requested target, not a stale read. */
+      if (Number.isFinite(requestedPosition)) options.position = requestedPosition;
+      publish(options);
+    }, reason === 'seek' ? 140 : 35);
   }
 
-  /* A native iPhone seek must publish the same shared state as the room seek bar. */
-  function syncNativeVideoSeek() {
+  /* Native Safari seeking is a fallback only while its fullscreen player owns the controls. */
+  function syncIOSNativeFullscreenSeek() {
     const video = player && player._video;
-    if (!nativeIOSPlayer || !video || !player.isReady() || !canControl()) return;
+    if (!iosCustomSeek || !video || !player.isReady() || !canControl() || session.applyingRemote) return;
     const current = Number(video.currentTime);
     if (!Number.isFinite(current) || current < 0) return;
-    const expected = expectedPos();
-    if (Math.abs(current - expected) <= syncDriftTolerance()) return;
+    if (Math.abs(current - expectedPos()) <= syncDriftTolerance()) return;
 
     st.pos = current;
     st.t = serverNow();
@@ -1199,6 +1208,7 @@
     session.videoParsed = parsed;
     session.videoTitle = String(opts.title || '').replace(/\s+/g, ' ').trim().slice(0, 180);
     nativeIOSPlayer = isIOSDevice() && ['file', 'hls', 'youtube'].includes(parsed.kind);
+    iosCustomSeek = isIOSDevice() && ['file', 'hls'].includes(parsed.kind);
     st.url = parsed.src;
     st.kind = parsed.kind;
     updateFavoriteCurrentButton(parsed);
@@ -1208,17 +1218,34 @@
     }
 
     try {
-      const hideSiteControls = parsed.kind === 'embed' || nativeIOSPlayer;
+      const hideSiteControls = parsed.kind === 'embed' || (nativeIOSPlayer && !iosCustomSeek);
       el.ctrlbar.hidden = hideSiteControls;
       if (el.playPause) el.playPause.hidden = true;
       if (el.videoFullscreen) el.videoFullscreen.hidden = nativeIOSPlayer;
       el.player.classList.toggle('is-embed', parsed.kind === 'embed');
       el.player.classList.toggle('is-youtube', parsed.kind === 'youtube');
       el.player.classList.toggle('is-native-player', nativeIOSPlayer);
+      if (el.stage) {
+        el.stage.classList.toggle('is-ios-custom-seek', iosCustomSeek);
+        el.stage.classList.remove('is-ios-native-fullscreen');
+      }
       el.player.classList.remove('is-youtube-ended');
       pokeVideoUI();
-      /* iOS uses its own inline/system player controls instead of the room overlay. */
+      /* Keep Safari's inline controls for iPhone media; the room overlays the synchronized seek slider. */
       const loading = player.load(parsed, { autoplay: false, controls: nativeIOSPlayer });
+      if (iosCustomSeek && player._video && !iosSeekRevealVideos.has(player._video)) {
+        const inlineVideo = player._video;
+        iosSeekRevealVideos.add(inlineVideo);
+        inlineVideo.addEventListener('click', () => {
+          if (iosCustomSeek && player._video === inlineVideo) pokeVideoUI();
+        });
+        inlineVideo.addEventListener('webkitbeginfullscreen', () => {
+          if (player._video === inlineVideo && el.stage) el.stage.classList.add('is-ios-native-fullscreen');
+        });
+        inlineVideo.addEventListener('webkitendfullscreen', () => {
+          if (player._video === inlineVideo && el.stage) el.stage.classList.remove('is-ios-native-fullscreen');
+        });
+      }
       updateProgressUI();
       await loading;
       if (version !== videoLoadVersion) return;
@@ -3745,7 +3772,7 @@
         catch (error) { U.toast('أغلق وضع ملء الشاشة الحالي أولاً', 'warn'); return; }
       }
 
-      /* على iPhone/iPad استخدم مشغّل الفيديو الأصلي، ولا توسّع الغرفة عند تعذّر فتحه. */
+      /* On iPhone/iPad keep inline playback in Safari and let the user choose its native fullscreen player. */
       const video = player && player._video;
       const preferNativeVideoFullscreen = isIOSDevice() ||
         !!(video && typeof video.webkitEnterFullscreen === 'function');
@@ -4440,7 +4467,7 @@
 
   function pokeVideoUI() {
     showVideoUI();
-    if (nativeIOSPlayer || !el.player || mediaBuffering || !st.playing || !player.isReady() || !player.isPlaying()) return;
+    if ((nativeIOSPlayer && !iosCustomSeek) || !el.player || mediaBuffering || !st.playing || !player.isReady() || !player.isPlaying()) return;
     playerUiHideTimer = setTimeout(() => {
       playerUiHideTimer = null;
       if (!mediaBuffering && st.playing && player.isReady() && player.isPlaying()) {

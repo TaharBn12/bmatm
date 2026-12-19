@@ -3093,6 +3093,20 @@ body.app-fullscreen-active { overflow: hidden; }
   .room-body .ctrlbar.vcontrols { min-height: 52px; padding: 4px 11px; }
   .room-body .player .vcenter { width: 64px; height: 64px; }
 }
+
+/* On iPhone, replace only Safari's native timeline with the room slider; keep its other controls. */
+.room-body .stage.is-ios-custom-seek { position: relative; }
+.room-body .stage.is-ios-custom-seek:not(.is-ios-native-fullscreen) .player__video::-webkit-media-controls-timeline { display: none !important; }
+.room-body .stage.is-ios-custom-seek > .ctrlbar.vcontrols {
+  position: absolute; inset-inline: clamp(40px, 13vw, 64px); bottom: 7px; z-index: 24;
+  display: flex; width: auto; max-width: none; min-height: 38px; height: 38px;
+  padding: 0 7px; border: 0; border-radius: 11px;
+  background: rgba(5, 8, 14, .74); box-shadow: none;
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+.room-body .stage.is-ios-custom-seek .vc__progress { flex: 1 1 auto; min-width: 0; width: 100%; }
+.room-body .stage.is-ios-custom-seek .vc__progress .progress__bar { height: 34px; }
+
 @media (prefers-reduced-motion: reduce) {
   .room-body .player .vcenter,
   .room-body .player.is-ui-hidden .vcenter,
