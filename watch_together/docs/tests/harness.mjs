@@ -355,7 +355,7 @@ export function createRoomEnv(o = {}) {
   vm.createContext(sandbox);
 
   const scripts = o.scripts || ['assets/js/config.js', 'assets/js/util.js', 'assets/js/icons.js',
-    'assets/js/auth.js', 'assets/js/favorites.js', 'assets/js/transport.js', 'assets/js/player.js',
+    'assets/js/auth.js', 'assets/js/rooms.js', 'assets/js/favorites.js', 'assets/js/transport.js', 'assets/js/player.js',
     'assets/js/media.js', 'assets/js/media-preview.js', 'assets/js/room.js'];
   const loaded = [];
   for (const f of scripts) {

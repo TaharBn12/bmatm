@@ -91,9 +91,9 @@ assert.match(html, /assets\/js\/config\.js\?v=3\.8\.6/,
   'expose the updated room build');
 assert.match(html, /assets\/js\/player\.js\?v=3\.2\.1/,
   'cache-bust Safari inline-control attributes');
-assert.match(html, /assets\/js\/room\.js\?v=3\.8\.18/,
+assert.match(html, /assets\/js\/room\.js\?v=3\.8\.19/,
   'cache-bust the custom iPhone seek publishing path');
-assert.match(html, /assets\/css\/app\.css\?v=4\.14\.3/,
+assert.match(html, /assets\/css\/app\.css\?v=4\.14\.4/,
   'cache-bust the compact iPhone seek overlay and native timeline replacement');
 assert.match(js, /videoFullscreenActive[\s\S]*?webkitDisplayingFullscreen === true/,
   'room access updates preserve native controls while iOS fullscreen is active');
