@@ -32,7 +32,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&family=Grand+Hotel&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/app.css?v=4.14.3">
+  <link rel="stylesheet" href="assets/css/app.css?v=4.14.4">
   <link rel="stylesheet" href="assets/css/media.css?v=3.2.0">
   <link rel="stylesheet" href="assets/css/suggest.css?v=1.1.0">
   <link rel="stylesheet" href="assets/css/site.css?v=1.0.0">
@@ -51,6 +51,20 @@
        الغرفة: مشغّل ← أدوات تحكم ← المنضمون ← الرسائل
        ===================================================== -->
   <div class="room" id="room" hidden>
+
+    <div class="mini-player-dock" id="miniPlayerDock" role="region" aria-label="المشغّل المصغّر" hidden>
+      <div class="mini-player-toolbar" id="miniPlayerToolbar">
+        <span class="mini-player-toolbar__title" id="miniPlayerTitle">مشغّل الغرفة</span>
+        <div class="mini-player-toolbar__actions">
+          <button class="mini-player-toolbar__button" id="miniBrowseRoomsBtn" type="button" aria-label="تصفح الغرف" title="تصفح الغرف">
+            <span class="ic" data-icon="home" data-size="17"></span><span>الغرف</span>
+          </button>
+          <button class="mini-player-toolbar__button" id="miniRestoreBtn" type="button" aria-label="العودة إلى الغرفة" title="تكبير واجهة الغرفة">
+            <span class="ic" data-icon="expand" data-size="17"></span><span>العودة</span>
+          </button>
+        </div>
+      </div>
+    </div>
 
     <!-- رأس الغرفة: عنوان مختصر، حالة الاتصال، وقائمة جانبية -->
 
@@ -81,6 +95,9 @@
         <button class="drawer-action" id="qrBtn" type="button"><span class="ic" data-icon="qr" data-size="17"></span><span>رمز QR</span></button>
         <button class="drawer-action" id="diagBtn" type="button"><span class="ic" data-icon="server" data-size="17"></span><span>تشخيص الاتصال</span></button>
         <button class="drawer-action" id="sbMeBtn" type="button"><span class="ic" data-icon="user" data-size="17"></span><span>حسابي</span></button>
+        <button class="drawer-action" id="miniBrowseActionBtn" type="button" aria-label="تصفح الغرف مع استمرار المشاهدة" title="افتح مشغّلاً صغيراً ثم تصفّح الغرف">
+          <span class="ic" data-icon="videoFull" data-size="17"></span><span>تصفح الغرف مع استمرار المشاهدة</span>
+        </button>
         <button class="drawer-action drawer-action--danger" id="leaveBtn" type="button"><span class="ic" data-icon="logout" data-size="17"></span><span>مغادرة الغرفة</span></button>
       </div>
 
@@ -436,6 +453,30 @@
     </div>
   </div>
 
+  <!-- نافذة تصفّح الغرف مع بقاء الفيديو في المشغّل المصغّر -->
+  <div class="modal room-picker-modal" id="roomPickerModal" hidden>
+    <section class="modal__card glass room-picker__card" role="dialog" aria-modal="true" aria-labelledby="roomPickerTitle">
+      <div class="modal__head">
+        <div>
+          <p class="drawer__eyebrow">WATCH TOGETHER</p>
+          <h2 class="modal__title" id="roomPickerTitle"><span class="ic" data-icon="home" data-size="19"></span> اختر غرفة للمشاهدة</h2>
+        </div>
+        <button class="btn btn--ghost btn--icon-sm" id="roomPickerCloseBtn" type="button" aria-label="إغلاق قائمة الغرف">
+          <span class="ic" data-icon="x" data-size="18"></span>
+        </button>
+      </div>
+      <div class="room-picker__tools">
+        <input class="input" id="roomPickerSearch" type="search" maxlength="60" autocomplete="off" placeholder="ابحث باسم الغرفة أو كودها" aria-label="ابحث في الغرف">
+        <button class="btn btn--ghost btn--icon-sm" id="roomPickerRefreshBtn" type="button" aria-label="تحديث قائمة الغرف" title="تحديث">
+          <span class="ic" data-icon="sync" data-size="18"></span>
+        </button>
+      </div>
+      <p class="room-picker__status" id="roomPickerStatus" role="status" aria-live="polite">جارٍ تحميل الغرف…</p>
+      <div class="room-picker__list" id="roomPickerList" role="list" aria-label="الغرف المتاحة" aria-busy="true"></div>
+      <p class="room-picker__hint">يظل الفيديو الحالي ظاهراً ومستمراً أثناء التصفّح. عند اختيار غرفة أخرى ينتقل المشغّل إليها دون إعادة تحميل الصفحة.</p>
+    </section>
+  </div>
+
   <!-- ===== سكربتات ===== -->
   <script src="assets/vendor/hls.min.js?v=3.0.0"></script>
   <script src="assets/vendor/qrcode.min.js?v=3.0.0"></script>
@@ -444,6 +485,7 @@
   <script src="assets/js/server-probe.js?v=1.5.0"></script>
   <script src="assets/js/icons.js?v=3.2.0"></script>
   <script src="assets/js/auth.js?v=3.2.0"></script>
+  <script src="assets/js/rooms.js?v=3.4.0"></script>
   <script src="assets/js/favorites.js?v=1.0.0"></script>
   <script src="assets/js/transport.js?v=3.6.2"></script>
   <script src="assets/js/player.js?v=3.2.1"></script>
@@ -451,7 +493,7 @@
   <script src="assets/js/media-preview.js?v=1.0.0"></script>
   <script src="assets/js/upnext.js?v=1.3.0"></script>
   <script src="assets/js/media.js?v=3.1.5"></script>
-  <script src="assets/js/room.js?v=3.8.18"></script>
+  <script src="assets/js/room.js?v=3.8.19"></script>
   <script src="assets/js/site.js?v=1.1.0"></script>
 </body>
 </html>

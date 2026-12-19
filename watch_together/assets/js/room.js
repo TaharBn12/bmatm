@@ -24,8 +24,10 @@
 
   /* ============================== المعرّفات ============================== */
   const params = new URLSearchParams(location.search);
-  const roomId = (params.get('id') || params.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
-  const paramVideo = params.get('v') || '';
+  let roomId = (params.get('id') || params.get('room') || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+  let paramVideo = params.get('v') || '';
+  let miniMode = params.get('mini') === '1';
+  if (miniMode && document.body) document.body.classList.add('room-mini');
   if (!roomId) { location.replace('rooms.html'); return; }
 
   /* ============================== هوية العرض المحلي ==============================
@@ -49,18 +51,19 @@
   try { createInfo = JSON.parse(sessionStorage.getItem('wt:create:' + roomId) || 'null'); } catch (e) { createInfo = null; }
 
   /* هوية تبويب ثابتة عند إعادة التحميل، ومفتاح تحكم خاص لا يوضع في رابط الدعوة. */
-  const storedOwnerToken = U.store.get('owner:' + roomId, '') || '';
-  const ownerToken = (createInfo && createInfo.ownerToken) || storedOwnerToken || '';
+  let roomIdentityStorageKey = 'wt:identity:' + roomId;
+  let storedOwnerToken = U.store.get('owner:' + roomId, '') || '';
+  let ownerToken = (createInfo && createInfo.ownerToken) || storedOwnerToken || '';
   if (ownerToken && !storedOwnerToken) U.store.set('owner:' + roomId, ownerToken);
   let roomIdentity = null;
-  try { roomIdentity = JSON.parse(sessionStorage.getItem('wt:identity:' + roomId) || 'null'); } catch (e) { roomIdentity = null; }
-  const clientId = (roomIdentity && roomIdentity.clientId) || U.uid('c');
+  try { roomIdentity = JSON.parse(sessionStorage.getItem(roomIdentityStorageKey) || 'null'); } catch (e) { roomIdentity = null; }
+  let clientId = (roomIdentity && roomIdentity.clientId) || U.uid('c');
   let memberToken = ownerToken || (roomIdentity && roomIdentity.memberToken) || '';
   if (!memberToken) {
     try { memberToken = U.randomToken(32); }
     catch (e) { location.replace('rooms.html?secure=required'); return; }
   }
-  try { sessionStorage.setItem('wt:identity:' + roomId, JSON.stringify({ clientId, memberToken })); } catch (e) { }
+  try { sessionStorage.setItem(roomIdentityStorageKey, JSON.stringify({ clientId, memberToken })); } catch (e) { }
 
   /* ============================== الجلسة ============================== */
   let roomAccessToken = '';
@@ -82,6 +85,7 @@
     clockOffset: 0,          /* فرق ساعة الخادم عن ساعتي (مللي ثانية) */
     applyingRemote: false,
     autoplayBlocked: false,
+    localMiniPlayback: false,
     lastSyncAt: 0,
     lastPersistAt: 0,
     lastAppliedRev: -1,
@@ -125,7 +129,7 @@
   const queueMetadata = new Map();
   const queueMetadataPending = new Set();
   let queuePreviewObserver = null;
-  const chatPreferencesKey = 'room-chat-layout:' + roomId;
+  let chatPreferencesKey = 'room-chat-layout:' + roomId;
   function readChatPreferences() {
     const raw = U.store.get(chatPreferencesKey, {}) || {};
     const number = (key, min, max, fallback) => {
@@ -193,6 +197,10 @@
     changeBar: $('changeBar'), newUrl: $('newUrl'), newTitle: $('newTitle'), applyUrlBtn: $('applyUrlBtn'), cancelUrlBtn: $('cancelUrlBtn'),
     queuePreview: $('queuePreview'), queuePreviewMedia: $('queuePreviewMedia'), queuePreviewTitle: $('queuePreviewTitle'), queuePreviewMeta: $('queuePreviewMeta'),
     membersPanel: $('membersPanel'), membersList: $('membersList'), sideMembersCount: $('sideMembersCount'),
+    miniPlayerDock: $('miniPlayerDock'), miniPlayerTitle: $('miniPlayerTitle'), miniBrowseRoomsBtn: $('miniBrowseRoomsBtn'),
+    miniRestoreBtn: $('miniRestoreBtn'), miniBrowseActionBtn: $('miniBrowseActionBtn'),
+    roomPickerModal: $('roomPickerModal'), roomPickerCloseBtn: $('roomPickerCloseBtn'), roomPickerRefreshBtn: $('roomPickerRefreshBtn'),
+    roomPickerSearch: $('roomPickerSearch'), roomPickerStatus: $('roomPickerStatus'), roomPickerList: $('roomPickerList'),
     chatWidget: $('chatWidget'), chatFab: $('chatFab'), chatFabCount: $('chatFabCount'), chatCloseBtn: $('chatCloseBtn'),
     chat: $('chat'), chatViewBtn: $('chatViewBtn'), chatViewControls: $('chatViewControls'),
     chatPositionResetBtn: $('chatPositionResetBtn'),
@@ -216,6 +224,67 @@
 
   el.codeText.textContent = roomId;
   document.title = 'غرفة ' + roomId + ' — WatchTogether';
+  let miniPlayerHome = null;
+
+  function updateMiniPlayerTitle() {
+    if (!el.miniPlayerTitle) return;
+    const title = session.localMiniPlayback
+      ? (session.videoTitle || 'الفيديو الحالي') + ' · مشاهدة مستمرة'
+      : (session.videoTitle || session.roomTitle || ('غرفة ' + roomId));
+    el.miniPlayerTitle.textContent = title;
+  }
+
+  function writeRoomAddress(push, mode, clearVideo) {
+    try {
+      params.set('id', roomId);
+      params.delete('room');
+      if (clearVideo) params.delete('v');
+      params.delete('host');
+      Array.from(params.keys()).forEach(key => {
+        if (/^(?:owner|member)_?token$/i.test(key)) params.delete(key);
+      });
+      params.delete('miniKey');
+      params.delete('handoff');
+      if (miniMode) params.set('mini', '1'); else params.delete('mini');
+      if (mode === 'local') params.set('local', '1'); else if (mode) params.delete('local');
+      const search = params.toString();
+      const url = location.pathname + (search ? '?' + search : '');
+      if (global.history) {
+        if (push && typeof global.history.pushState === 'function') global.history.pushState({ roomId }, '', url);
+        else if (typeof global.history.replaceState === 'function') global.history.replaceState(global.history.state || null, '', url);
+      }
+    } catch (_) { /* URL updating is progressive enhancement; room access stays session-scoped. */ }
+  }
+
+  function setMiniMode(enabled, updateAddress) {
+    enabled = !!enabled;
+    if (!el.mediaShell || !el.miniPlayerDock) return false;
+    if (enabled) {
+      miniMode = true;
+      if (el.mediaShell.parentNode !== el.miniPlayerDock) {
+        const parent = el.mediaShell.parentNode;
+        miniPlayerHome = parent ? { parent, index: Array.prototype.indexOf.call(parent.children || [], el.mediaShell) } : null;
+        if (parent && parent.removeChild) parent.removeChild(el.mediaShell);
+        el.miniPlayerDock.appendChild(el.mediaShell);
+      }
+      el.miniPlayerDock.hidden = false;
+      document.body.classList.add('room-mini');
+      updateMiniPlayerTitle();
+    } else {
+      miniMode = false;
+      if (el.mediaShell.parentNode === el.miniPlayerDock && miniPlayerHome && miniPlayerHome.parent) {
+        el.miniPlayerDock.removeChild(el.mediaShell);
+        const parent = miniPlayerHome.parent;
+        const next = parent.children && parent.children[miniPlayerHome.index] || null;
+        parent.insertBefore(el.mediaShell, next);
+        miniPlayerHome = null;
+      }
+      el.miniPlayerDock.hidden = true;
+      document.body.classList.remove('room-mini');
+    }
+    if (updateAddress !== false) writeRoomAddress(false, '');
+    return true;
+  }
 
   /* ============================== المشغّل ============================== */
   const player = new window.WTPlayer.UnifiedPlayer(el.player, {
@@ -233,6 +302,11 @@
       if (el.player && player.kind === 'youtube') {
         if (d.ended) el.player.classList.add('is-youtube-ended');
         else if (d.playing === true) el.player.classList.remove('is-youtube-ended');
+      }
+      if (session.localMiniPlayback) {
+        updatePlayIcon();
+        updateMiniPlayerTitle();
+        return; // Keep the previous video local while the selected room has no shared video yet.
       }
       /* انتهاء الفيديو → قائمة الانتظار أولاً، ثم طبقة «التالي»؛
          التنفيذ التلقائي لجهاز واحد، والاختيار اليدوي متاح لكل من انضم. */
@@ -507,6 +581,7 @@
       const title = (createInfo && createInfo.title) || U.store.get('roomTitle:' + roomId) || '';
       session.roomTitle = title || ('غرفة ' + roomId);
       if (title) U.store.set('roomTitle:' + roomId, title);
+      updateMiniPlayerTitle();
 
       paintMe();
       addMember(session.clientId, session.name, { me: true });
@@ -598,7 +673,11 @@
       }
       if (result && result.room && result.room.videoUrl && !st.url) {
         const parsed = U.parseWatchUrl(result.room.videoUrl);
-        if (parsed) { st.url = parsed.src; st.kind = parsed.kind; }
+        if (parsed) {
+          session.localMiniPlayback = false;
+          st.url = parsed.src;
+          st.kind = parsed.kind;
+        }
       }
 
       bindTransport(transport);
@@ -634,9 +713,11 @@
 
       /* تحميل الفيديو لا يحجز الحضور والدردشة أو اكتمال الاتصال. */
       if (st.url) loadVideo(U.parseWatchUrl(st.url));
-      else {
+      else if (!session.localMiniPlayback || !player.isReady()) {
         renderPlayerPlaceholder();
         sysMessage('لا يوجد فيديو في هذه الغرفة بعد — أضف فيديو إلى قائمة التشغيل وابدأ عرضه');
+      } else {
+        updateMiniPlayerTitle();
       }
 
       pingPresence(true);
@@ -671,6 +752,11 @@
     session.lastAppliedAt = Date.now();
     session.lastRemoteAt = Date.now();
     session.controllerName = incoming.updatedByName || '—';
+    if (session.localMiniPlayback && !incoming.url) {
+      updateMiniPlayerTitle();
+      return;
+    }
+    if (incoming.url) session.localMiniPlayback = false;
     if (incoming.url && incoming.url !== previousUrl) {
       const parsed = U.parseWatchUrl(incoming.url);
       if (parsed) { loadVideo(parsed); return; }
@@ -775,13 +861,13 @@
 
   function updateControlAccess() {
     const locked = !canControl();
-    if (el.playPause) el.playPause.disabled = locked;
+    if (el.playPause) el.playPause.disabled = locked && !session.localMiniPlayback;
     if (el.progressBar) {
       el.progressBar.setAttribute('aria-disabled', locked ? 'true' : 'false');
       el.progressBar.classList.toggle('is-locked', locked);
       el.progressBar.title = locked ? 'جارٍ الاتصال بالغرفة؛ سيعمل التحكم تلقائياً بعد الانضمام' : 'اسحب للتقديم أو الترجيع';
     }
-    if (el.player) el.player.classList.toggle('player--view-only', locked);
+    if (el.player) el.player.classList.toggle('player--view-only', locked && !session.localMiniPlayback);
     updateProgressUI();
     const videoFullscreenActive = player && player._video &&
       (player._nativeFullscreenVideo === player._video || player._video.webkitDisplayingFullscreen === true ||
@@ -822,7 +908,7 @@
    */
   function publish(o) {
     o = o || {};
-    if (!session.ready || !session.transport || !canControl()) return Promise.resolve(false);
+    if (session.localMiniPlayback || !session.ready || !session.transport || !canControl()) return Promise.resolve(false);
 
     const hasExplicitPosition = o.position !== undefined && o.position !== null && Number.isFinite(Number(o.position));
     let pos = hasExplicitPosition ? Math.max(0, Number(o.position)) : (st.pos || 0);
@@ -894,7 +980,7 @@
 
   /** إجراء محلي (تشغيل/إيقاف/تقديم…) → يرسل للسيرفر للتحقق ثم يبثه */
   function localControl(reason) {
-    if (!session.ready || !requireControl()) return;
+    if (session.localMiniPlayback || !session.ready || !requireControl()) return;
     clearTimeout(publishTimer);
     const requestedPosition = reason === 'seek' ? Number(st.pos) : NaN;
     publishTimer = setTimeout(() => {
@@ -948,6 +1034,11 @@
 
     const prevUrl = st.url;
     st = incoming;
+    if (session.localMiniPlayback && !incoming.url) {
+      updateMiniPlayerTitle();
+      return;
+    }
+    if (incoming.url) session.localMiniPlayback = false;
 
     if (urlChanged || (incoming.url && !player.isReady())) {
       const parsed = U.parseWatchUrl(incoming.url);
@@ -1205,8 +1296,10 @@
     lastSyncSeekAt = 0;
     resetSyncPlaybackRate();
     clearAutoplayPrompt();
+    session.localMiniPlayback = false;
     session.videoParsed = parsed;
     session.videoTitle = String(opts.title || '').replace(/\s+/g, ' ').trim().slice(0, 180);
+    updateMiniPlayerTitle();
     nativeIOSPlayer = isIOSDevice() && ['file', 'hls', 'youtube'].includes(parsed.kind);
     iosCustomSeek = isIOSDevice() && ['file', 'hls'].includes(parsed.kind);
     st.url = parsed.src;
@@ -1320,7 +1413,7 @@
     clearInterval(session._persistTimer);
     const persistMs = (CFG.sync && CFG.sync.persistMs) || 5000;
     session._persistTimer = setInterval(() => {
-      if (!session.ready || !session.transport || !canControl()) return;
+      if (!session.ready || !session.transport || !canControl() || session.localMiniPlayback) return;
       if (!player.isReady()) return;
       const mine = !st.updatedBy || st.updatedBy === session.clientId;
       const lastRemote = session.lastRemoteAt || session.lastAppliedAt || 0;
@@ -2720,7 +2813,7 @@
     t.style.height = Math.max(44, Math.min(96, Number(t.scrollHeight) || 44)) + 'px';
   }
 
-  const chatDraftStorageKey = 'wt:chat-draft:' + roomId;
+  let chatDraftStorageKey = 'wt:chat-draft:' + roomId;
   function saveChatDraft() {
     if (!el.chatInput) return;
     const draft = String(el.chatInput.value || '').slice(0, 600);
@@ -3719,6 +3812,13 @@
     updateFullscreenButton();
     /* ---- زر التشغيل المخصص في وسط الفيديو ---- */
     const togglePlay = () => {
+      if (session.localMiniPlayback) {
+        if (!player.isReady()) return;
+        if (player.isPlaying()) player.pause(); else player.play();
+        updatePlayIcon();
+        updateMiniPlayerTitle();
+        return; // Local mini playback is deliberately not published into the newly selected room.
+      }
       if (!requireControl()) return;
       if (!player.isReady()) {
         if (!st.url) return openChangeBar();
@@ -3873,6 +3973,28 @@
     el.drawerOpenBtn.addEventListener('click', () => setDrawerOpen(true));
     el.drawerCloseBtn.addEventListener('click', () => setDrawerOpen(false));
     el.drawerScrim.addEventListener('click', () => setDrawerOpen(false));
+    if (el.miniBrowseActionBtn) el.miniBrowseActionBtn.addEventListener('click', () => {
+      setDrawerOpen(false);
+      openRoomPicker();
+    });
+    if (el.miniBrowseRoomsBtn) el.miniBrowseRoomsBtn.addEventListener('click', openRoomPicker);
+    if (el.miniRestoreBtn) el.miniRestoreBtn.addEventListener('click', () => {
+      closeRoomPicker();
+      setMiniMode(false);
+    });
+    if (el.roomPickerCloseBtn) el.roomPickerCloseBtn.addEventListener('click', closeRoomPicker);
+    if (el.roomPickerRefreshBtn) el.roomPickerRefreshBtn.addEventListener('click', refreshRoomPicker);
+    if (el.roomPickerSearch) el.roomPickerSearch.addEventListener('input', renderRoomPickerList);
+    if (el.roomPickerList) el.roomPickerList.addEventListener('click', event => {
+      const button = event.target && event.target.closest ? event.target.closest('[data-room-id]') : null;
+      if (!button || button.disabled) return;
+      const id = button.getAttribute('data-room-id') || '';
+      const room = roomPickerRooms.find(item => String(item.id).toUpperCase() === String(id).toUpperCase());
+      if (room) switchRoom(room);
+    });
+    if (el.roomPickerModal) el.roomPickerModal.addEventListener('click', event => {
+      if (event.target === el.roomPickerModal) closeRoomPicker();
+    });
 
     /* ---- نسخ ومشاركة ---- */
     /* الرابط يحمل كود الغرفة + رابط الفيديو، فيلتحق الصديق بنفس المشاهدة
@@ -4117,6 +4239,11 @@
     /* ---- اختصارات ---- */
     document.addEventListener('keydown', (e) => {
       if (e.defaultPrevented) return;
+      if (e.key === 'Escape' && el.roomPickerModal && !el.roomPickerModal.hidden) {
+        e.preventDefault();
+        closeRoomPicker();
+        return;
+      }
       if (e.key === 'Escape' && el.youtubeSearchModal && !el.youtubeSearchModal.hidden) {
         e.preventDefault();
         closeYoutubeSearch();
@@ -4203,6 +4330,236 @@
       }
     });
     window.addEventListener('focus', () => { if (session.chatOpen) { session.unread = 0; updateMessagesBadge(); } });
+  }
+
+  /* ============================== المشغّل المصغّر وتصفّح الغرف ============================== */
+  let roomPickerRooms = [];
+  let roomPickerRequest = 0;
+  let roomSwitching = false;
+
+  function roomIdentityFor(id) {
+    let info = null;
+    try { info = JSON.parse(sessionStorage.getItem('wt:create:' + id) || 'null'); } catch (_) { info = null; }
+    const savedOwner = U.store.get('owner:' + id, '') || '';
+    const owner = (info && info.ownerToken) || savedOwner || '';
+    if (owner && !savedOwner) U.store.set('owner:' + id, owner);
+    const key = 'wt:identity:' + id;
+    let identity = null;
+    try { identity = JSON.parse(sessionStorage.getItem(key) || 'null'); } catch (_) { identity = null; }
+    const client = identity && identity.clientId || U.uid('c');
+    const member = owner || (identity && identity.memberToken) || U.randomToken(32);
+    if (!member) throw new Error('تعذّر إنشاء هوية آمنة للغرفة');
+    try { sessionStorage.setItem(key, JSON.stringify({ clientId: client, memberToken: member })); } catch (_) { }
+    return { info, savedOwner, owner, key, identity: { clientId: client, memberToken: member }, client, member };
+  }
+
+  function renderRoomPickerList() {
+    if (!el.roomPickerList) return;
+    const query = String(el.roomPickerSearch && el.roomPickerSearch.value || '').trim().toLowerCase();
+    const rows = roomPickerRooms.filter(room => !query ||
+      String(room.title || '').toLowerCase().includes(query) || String(room.id || '').toLowerCase().includes(query));
+    el.roomPickerList.setAttribute('aria-busy', 'false');
+    if (!rows.length) {
+      el.roomPickerList.innerHTML = '<div class="room-picker__empty">' +
+        (query ? 'لا توجد غرف تطابق البحث.' : 'لا توجد غرف متاحة حالياً.') + '</div>';
+      return;
+    }
+    el.roomPickerList.innerHTML = rows.map(room => {
+      const id = String(room.id || '').toUpperCase();
+      const current = id === roomId;
+      const count = room.presenceKnown && Number.isFinite(Number(room.participantCount))
+        ? '<span class="room-picker__meta">' + U.esc(String(room.participantCount)) + ' مشارك</span>' : '';
+      const video = room.videoUrl
+        ? '<span class="room-picker__video"><span class="ic">' + IC.html('play', 13) + '</span> فيديو جارٍ</span>'
+        : '<span class="room-picker__video is-empty"><span class="ic">' + IC.html('film', 13) + '</span> بانتظار فيديو</span>';
+      return '<article class="room-picker__row" role="listitem">' +
+        '<div class="room-picker__copy"><strong>' + U.esc(room.title || ('غرفة ' + id)) + '</strong>' +
+        '<span class="room-picker__details"><code>' + U.esc(id) + '</code>' + count + '</span></div>' + video +
+        '<button class="btn ' + (current ? 'btn--ghost' : 'btn--primary') + ' room-picker__join" type="button" data-room-id="' + U.esc(id) + '"' +
+          (current || roomSwitching ? ' disabled' : '') + ' aria-label="' + (current ? 'أنت في هذه الغرفة' : 'الانتقال إلى ' + U.esc(room.title || id)) + '">' +
+          (current ? 'أنت هنا' : 'انضم') + '</button>' +
+        '</article>';
+    }).join('');
+  }
+
+  async function refreshRoomPicker() {
+    if (!el.roomPickerList || !el.roomPickerStatus) return;
+    const request = ++roomPickerRequest;
+    el.roomPickerStatus.textContent = 'جارٍ تحميل الغرف…';
+    el.roomPickerList.setAttribute('aria-busy', 'true');
+    el.roomPickerList.innerHTML = '<div class="room-picker__loading"><span class="spinner"></span> جارٍ تحميل الغرف…</div>';
+    try {
+      if (!window.WTRooms || typeof window.WTRooms.list !== 'function') throw new Error('قائمة الغرف غير متاحة');
+      const result = await window.WTRooms.list();
+      if (request !== roomPickerRequest) return;
+      roomPickerRooms = Array.isArray(result && result.rooms) ? result.rooms : [];
+      el.roomPickerStatus.textContent = roomPickerRooms.length
+        ? 'اختر غرفة للانتقال إليها؛ سيبقى المشغّل ظاهراً طوال الوقت.'
+        : 'لم نعثر على غرف متاحة في الوقت الحالي.';
+      renderRoomPickerList();
+    } catch (error) {
+      if (request !== roomPickerRequest) return;
+      roomPickerRooms = [];
+      el.roomPickerStatus.textContent = error && error.message || 'تعذّر تحميل الغرف. تحقق من الاتصال ثم أعد المحاولة.';
+      el.roomPickerList.setAttribute('aria-busy', 'false');
+      el.roomPickerList.innerHTML = '<div class="room-picker__empty">تعذّر تحميل قائمة الغرف.</div>';
+    }
+  }
+
+  function openRoomPicker() {
+    setMiniMode(true);
+    if (!el.roomPickerModal) return;
+    el.roomPickerModal.hidden = false;
+    if (el.roomPickerSearch) el.roomPickerSearch.value = '';
+    refreshRoomPicker();
+    if (el.roomPickerCloseBtn && el.roomPickerCloseBtn.focus) el.roomPickerCloseBtn.focus({ preventScroll: true });
+  }
+
+  function closeRoomPicker() {
+    if (el.roomPickerModal) el.roomPickerModal.hidden = true;
+    if (el.miniBrowseRoomsBtn && el.miniBrowseRoomsBtn.focus) el.miniBrowseRoomsBtn.focus({ preventScroll: true });
+  }
+
+  async function switchRoom(target) {
+    const id = String(typeof target === 'string' ? target : target && target.id || '').toUpperCase();
+    if (!/^[A-Z0-9]{4,12}$/.test(id)) {
+      U.toast('رمز الغرفة غير صالح', 'error', 2600);
+      return false;
+    }
+    if (id === roomId) { closeRoomPicker(); return true; }
+    if (roomSwitching || enteringRoom) return false;
+
+    let nextIdentity;
+    try { nextIdentity = roomIdentityFor(id); }
+    catch (error) {
+      if (el.roomPickerStatus) el.roomPickerStatus.textContent = error.message || 'تعذّر تجهيز هوية الغرفة.';
+      U.toast(error.message || 'تعذّر تجهيز هوية الغرفة', 'error', 3200);
+      return false;
+    }
+
+    const roomInfo = typeof target === 'object' && target ? target : roomPickerRooms.find(room => room.id === id) || {};
+    roomSwitching = true;
+    setMiniMode(true);
+    if (el.roomPickerStatus) el.roomPickerStatus.textContent = 'جارٍ الاتصال بغرفة ' + id + '…';
+    if (el.roomPickerList) el.roomPickerList.querySelectorAll('[data-room-id]').forEach(button => { button.disabled = true; });
+
+    saveChatDraft();
+    saveChatPreferences();
+    setChatOpen(false);
+    const keepVideo = player.isReady();
+    session.localMiniPlayback = keepVideo;
+    clearAutoplayPrompt();
+    try { await goodbye(false); } catch (_) { /* Continue with the destination room; cleanup is best effort. */ }
+    clearInterval(session._persistTimer);
+    clearInterval(session._pingTimer);
+    clearInterval(session._uiTimer);
+    clearInterval(session._driftTimer);
+    clearTimeout(publishTimer);
+    clearTimeout(playerUiHideTimer);
+    if (session.transport && !transportClosed) {
+      try { session.transport.close(); } catch (_) { }
+    }
+    if (!keepVideo && player && typeof player._clear === 'function') {
+      try { player._clear(); } catch (_) { }
+    }
+
+    roomId = id;
+    paramVideo = '';
+    createInfo = nextIdentity.info;
+    storedOwnerToken = nextIdentity.savedOwner;
+    ownerToken = nextIdentity.owner;
+    roomIdentityStorageKey = nextIdentity.key;
+    roomIdentity = nextIdentity.identity;
+    clientId = nextIdentity.client;
+    memberToken = nextIdentity.member;
+    session.clientId = clientId;
+    session.memberToken = memberToken;
+    session.ownerToken = ownerToken;
+    session.transport = null;
+    session.ready = false;
+    session.leaving = false;
+    session.role = 'viewer';
+    session.isOwner = false;
+    session.mode = '—';
+    session.queue = [];
+    session.roles = {};
+    session.members = {};
+    session.typingNames = Object.create(null);
+    session.recentSent = {};
+    session.replyTo = null;
+    session.editing = null;
+    session.msgMenu = null;
+    session.unread = 0;
+    session.isTyping = false;
+    session.lastTypingSent = 0;
+    session.lastChatSend = 0;
+    session.lastAppliedRev = -1;
+    session.lastAppliedAt = 0;
+    session.lastRemoteAt = 0;
+    session.revClock = 0;
+    session.lastApplied = { rev: -1, by: '' };
+    session.lastStateT = 0;
+    session.clockOffset = 0;
+    session.lastError = null;
+    session.lastReport = null;
+    session.pendingDrift = 0;
+    session.applyingRemote = false;
+    session.localMiniPlayback = keepVideo;
+    session.attachments = [];
+    if (!keepVideo) {
+      session.videoParsed = null;
+      session.videoTitle = '';
+    }
+    st = { url: '', kind: '', playing: false, pos: 0, t: 0, rev: 0, updatedBy: '', updatedByName: '' };
+    if (!keepVideo) {
+      mediaBuffering = false;
+      renderPlayerPlaceholder();
+    }
+    goodbyeTask = null;
+    transportClosed = false;
+    session.leaving = false;
+
+    session.roomTitle = String(roomInfo.title || U.store.get('roomTitle:' + id) || ('غرفة ' + id)).slice(0, 80);
+    if (roomInfo.title) U.store.set('roomTitle:' + id, session.roomTitle);
+    chatPreferencesKey = 'room-chat-layout:' + id;
+    session.chatPreferences = readChatPreferences();
+    chatDraftStorageKey = 'wt:chat-draft:' + id;
+    if (el.chatInput) el.chatInput.value = '';
+    clearComposer();
+    try { restoreChatDraft(); } catch (_) { }
+    if (el.chatBody) el.chatBody.innerHTML = '';
+    if (el.chatEmpty) el.chatEmpty.style.display = '';
+    session.chatOpen = false;
+    session.chatDocked = false;
+    if (el.chat) { el.chat.hidden = true; el.chat.setAttribute('aria-hidden', 'true'); }
+    if (el.chatWidget) el.chatWidget.classList.remove('is-open', 'is-docked');
+    renderMembers();
+    renderQueue();
+    renderTray();
+    updateChatCount();
+    updateMessagesBadge();
+    updateControlAccess();
+    updateMiniPlayerTitle();
+    el.codeText.textContent = roomId;
+    document.title = 'غرفة ' + roomId + ' — WatchTogether';
+    if (el.roomSub) el.roomSub.textContent = 'جارٍ الاتصال بغرفة ' + roomId + '…';
+    setStatus('connecting', 'جارٍ الاتصال بغرفة ' + roomId + '…');
+    writeRoomAddress(false, roomInfo.mode || '', true);
+    closeRoomPicker();
+
+    try {
+      await connect();
+      if (!session.ready) {
+        if (el.roomPickerStatus) el.roomPickerStatus.textContent = 'تعذّر إكمال الاتصال بالغرفة؛ المشغّل المصغّر ما زال يعمل.';
+        U.toast('تعذّر الانضمام إلى الغرفة الجديدة؛ الفيديو الحالي مستمر', 'warn', 4200);
+        return false;
+      }
+      U.toast('انتقلت إلى غرفة ' + roomId, 'success', 2200);
+      return true;
+    } finally {
+      roomSwitching = false;
+      updateMiniPlayerTitle();
+    }
   }
 
   function openChangeBar() {
@@ -4478,7 +4835,7 @@
 
   function updatePlayIcon() {
     if (!st.playing || !player.isReady()) clearAutoplayPrompt();
-    const playing = !!st.playing;
+    const playing = session.localMiniPlayback && player.isReady() ? player.isPlaying() : !!st.playing;
     if (el.player) {
       el.player.classList.toggle('is-playing', playing);
       if (!playing) showVideoUI();
@@ -4497,12 +4854,17 @@
   /* ربط الواجهة مرة واحدة، قبل أي طلب شبكة أو تجديد لجلسة الحساب. */
   wireUI();
   updateControlAccess();
+  if (miniMode) setMiniMode(true, false);
   Promise.resolve().then(initRoom);
 
   /* رابط تصحيح: يفيد الاختبارات الآلية، ويفيدك في الكونسول (WTRoom.state) */
   window.WTRoom = {
-    roomId,
+    get roomId() { return roomId; },
     session,
+    setMiniMode,
+    openRoomPicker,
+    closeRoomPicker,
+    switchRoom,
     player,
     el,
     get state() { return st; },
